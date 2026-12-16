@@ -15,8 +15,9 @@ Serviço Go único que liga contas de WhatsApp aos agentes por MCP: várias cont
 
 ## Regras
 
-- **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`); verifique o que as rotas devolvem, não o detalhe interno.
+- **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`, ou `NovosFalsos` + `sessoes.NovoGerente` para comandar o falso: concluir pareamento, queda, pânico, reinício); verifique o que as rotas devolvem, não o detalhe interno.
 - **`Remote-Email` só é confiável nas rotas atrás do SSO** (painel, `/authorize`, `/login`). Rota com bypass na borda (`/mcp`, `/token`, `/register`, `/revoke`, `/.well-known/*`, `/saude`, `/arquivos/*`) nunca lê esse cabeçalho.
-- **Logs e métricas sem conteúdo de mensagem.**
+- **Logs e métricas sem conteúdo de mensagem.** Nem telefone, código ou QR de pareamento.
+- **Nunca pareie nem conecte um número real em teste automatizado**: o whatsmeow real (`FabricaWhatsmeow`) só sobe no `main`.
 - Páginas sem login não citam WhatsApp.
 - PT-BR em textos, commits e comentários; identificadores conforme o código. Commit sem trailers.
