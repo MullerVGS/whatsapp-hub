@@ -2,48 +2,31 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>{{.Titulo}}</title>
-<style>
-:root {
-  --fundo: #0B0F14; --superficie: #121821; --borda: #243041; --texto: #E7ECF2; --texto-3: #B4BDC9;
-  --apoio: #98A3B3; --acento: #6EE7B7; --acento-fundo: rgba(110, 231, 183, .12);
-  --fonte: Inter, system-ui, sans-serif; --fonte-titulo: 'Space Grotesk', Inter, sans-serif;
-  --tipo-13: 13px; --tipo-15: 15px; --tipo-titulo: 26px;
-  --raio-cartao: 16px; --raio-botao: 10px;
-  --esp-2: 8px; --esp-3: 12px; --esp-4: 16px; --esp-5: 20px; --esp-6: 24px;
-  --alvo-min: 44px; --largura-max: 560px;
-}
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; background: var(--fundo); color: var(--texto); font: var(--tipo-15)/1.5 var(--fonte);
-  display: flex; align-items: flex-start; justify-content: center; padding: var(--esp-6) var(--esp-4); }
-main { width: 100%; max-width: var(--largura-max); background: var(--superficie); border: 1px solid var(--borda);
-  border-radius: var(--raio-cartao); padding: var(--esp-6) var(--esp-5); }
-h1 { font: 600 var(--tipo-titulo)/1.2 var(--fonte-titulo); margin: 0 0 var(--esp-4); }
-p { margin: 0 0 var(--esp-3); color: var(--texto-3); }
-strong { color: var(--texto); font-weight: 600; }
-.quem { display: inline-block; padding: 2px var(--esp-2); border-radius: var(--raio-botao); background: var(--acento-fundo); color: var(--acento); }
-.nota { font-size: var(--tipo-13); color: var(--apoio); }
-button { width: 100%; min-height: var(--alvo-min); margin-top: var(--esp-4); border: 0; border-radius: var(--raio-botao);
-  background: var(--acento); color: var(--fundo); font: 600 var(--tipo-15) var(--fonte); cursor: pointer; }
-button:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="{{estatico "tokens.css"}}">
+<link rel="stylesheet" href="{{estatico "painel.css"}}">
 </head>
 <body>
-<main>
-<h1>{{.Titulo}}</h1>
+<main class="pagina pagina-avulsa">
+<section class="cartao" aria-labelledby="titulo">
+<h1 class="titulo-tela" id="titulo">{{.Titulo}}</h1>
 {{- if .Pedido}}
-<p><strong class="quem">{{.Cliente}}</strong> pede acesso à sua conta neste servidor, em nome de <strong>{{.Email}}</strong>.</p>
-<p class="nota">Ele poderá ler e enviar mensagens por você. Você revoga o acesso quando quiser, no painel.</p>
+<p class="texto-corpo"><strong class="destaque">{{.Cliente}}</strong> pede acesso à sua conta neste servidor, em nome de <strong>{{.Email}}</strong>.</p>
+<p class="texto-apoio">Ele poderá ler e enviar mensagens por você. Você revoga o acesso quando quiser, no painel, em Agentes.</p>
 <form method="post" action="/login">
 <input type="hidden" name="txn" value="{{.Pedido}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<button type="submit">Autorizar</button>
+<button class="botao botao-primario botao-largo" type="submit">Autorizar</button>
 </form>
 {{- else}}
-<p>{{.Mensagem}}</p>
+<p class="texto-corpo">{{.Mensagem}}</p>
 {{- end}}
+</section>
 </main>
 </body>
 </html>

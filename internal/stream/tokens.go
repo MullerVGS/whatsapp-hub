@@ -211,6 +211,26 @@ func (t *Tokens) Revogar(ctx context.Context, contaID, id string) (bool, error) 
 	return true, nil
 }
 
+// RevogarDaConta apaga todos os tokens da conta e derruba as conexões
+// abertas com eles (ao apagar a conta).
+func (t *Tokens) RevogarDaConta(ctx context.Context, contaID string) error {
+	lista, err := t.Listar(ctx, contaID)
+	if err != nil {
+		return err
+	}
+	if _, err := t.db.ExecContext(ctx, `DELETE FROM stream_tokens WHERE conta_id = ?`, contaID); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	for _, tk := range lista {
+		for c := range t.conexoes[tk.ID] {
+			c.cancelar()
+		}
+	}
+	t.mu.Unlock()
+	return nil
+}
+
 // EncerrarConexoes derruba todos os /stream abertos (no desligamento do
 // serviço; o channel reconecta quando ele voltar).
 func (t *Tokens) EncerrarConexoes() {

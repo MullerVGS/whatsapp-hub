@@ -2,9 +2,7 @@ package painel
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -17,9 +15,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/painel/estaticos"
 )
 
-//go:embed modelos estaticos
+//go:embed modelos
 var arquivos embed.FS
 
 // Seções da barra de baixo. Uma tela fora da barra usa Secao vazia.
@@ -38,13 +37,9 @@ type Pagina struct {
 	Dados  any
 }
 
-// versoes guarda o hash curto de cada estático, que vai na URL (?v=) para o
-// cache da borda nunca servir um CSS velho.
-var versoes = calcularVersoes()
-
 var funcoes = template.FuncMap{
 	"dict":      dict,
-	"estatico":  estatico,
+	"estatico":  estaticos.URL,
 	"inicial":   inicial,
 	"data":      func(t time.Time) string { return t.Local().Format("02/01/2006") },
 	"quebravel": quebravel,
@@ -132,55 +127,4 @@ func inicial(email string) string {
 		return "?"
 	}
 	return string(unicode.ToUpper(r))
-}
-
-func calcularVersoes() map[string]string {
-	m := map[string]string{}
-	err := fs.WalkDir(arquivos, "estaticos", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := arquivos.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		h := sha256.Sum256(b)
-		m[strings.TrimPrefix(p, "estaticos/")] = hex.EncodeToString(h[:])[:12]
-		return nil
-	})
-	if err != nil {
-		panic(err)
-	}
-	return m
-}
-
-func estatico(nome string) (string, error) {
-	v, ok := versoes[nome]
-	if !ok {
-		return "", fmt.Errorf("estático inexistente: %s", nome)
-	}
-	return "/estaticos/" + nome + "?v=" + v, nil
-}
-
-// Estaticos serve CSS, JS e o htmx embutidos no binário. Com ?v= (a URL que o
-// template gera) o cache é longo; sem, o navegador revalida.
-func Estaticos() http.Handler {
-	sub, err := fs.Sub(arquivos, "estaticos")
-	if err != nil {
-		panic(err)
-	}
-	arquivosHTTP := http.StripPrefix("/estaticos/", http.FileServerFS(sub))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		nome := strings.TrimPrefix(r.URL.Path, "/estaticos/")
-		if _, ok := versoes[nome]; !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if r.URL.Query().Get("v") != "" {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-		arquivosHTTP.ServeHTTP(w, r)
-	})
 }

@@ -12,12 +12,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/painel/estaticos"
 )
 
+// Modelos é a página de consentimento, montada com o CSS do painel (o teste
+// de estilo do painel também a varre).
+//
 //go:embed modelos/*.html
-var arquivos embed.FS
+var Modelos embed.FS
 
-var modelos = template.Must(template.ParseFS(arquivos, "modelos/*.html"))
+var modelos = template.Must(template.New("").Funcs(template.FuncMap{"estatico": estaticos.URL}).ParseFS(Modelos, "modelos/*.html"))
 
 const cookieCSRF = "consentimento"
 
@@ -248,6 +253,9 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Unlock()
 		s.log.Info("oauth: acesso autorizado", "conta", conta.ID, "client_id", p.clientID)
+		if err := s.marcarAutorizado(r.Context(), conta.ID, p.clientID); err != nil {
+			s.log.Warn("oauth: guardar data da autorização", "conta", conta.ID, "erro", err)
+		}
 		http.SetCookie(w, &http.Cookie{Name: cookieCSRF, Value: "", Path: "/login", MaxAge: -1,
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 		redirecionar(w, r, p.redirectURI, map[string]string{"code": cod, "state": p.state})

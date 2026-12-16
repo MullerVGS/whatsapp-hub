@@ -333,6 +333,37 @@ func (l *Log) Ultimo(ctx context.Context, contaID string) (int64, error) {
 	return c, err
 }
 
+// UltimoEm devolve quando entrou o evento mais recente da conta (zero se o
+// log está vazio). O painel mostra como "último evento".
+func (l *Log) UltimoEm(ctx context.Context, contaID string) (time.Time, error) {
+	db, err := l.db(ctx, contaID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var em sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT MAX(em) FROM eventos`).Scan(&em); err != nil || !em.Valid {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(em.Int64), nil
+}
+
+// UltimaSessao devolve o horário do evento de sessão mais recente com o
+// estado dado que entrou no log a partir de desde (zero se não houver). O
+// painel usa para o aviso do 463.
+func (l *Log) UltimaSessao(ctx context.Context, contaID string, estado eventos.EstadoSessao, desde time.Time) (time.Time, error) {
+	db, err := l.db(ctx, contaID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var h sql.NullInt64
+	err = db.QueryRowContext(ctx, `SELECT MAX(horario) FROM eventos
+		WHERE em >= ? AND tipo = 'sessao' AND json_extract(dados, '$.estado') = ?`, desde.UnixMilli(), string(estado)).Scan(&h)
+	if err != nil || !h.Valid {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(h.Int64), nil
+}
+
 // Posicao é onde um leitor parou no log da conta.
 type Posicao struct {
 	Cursor int64

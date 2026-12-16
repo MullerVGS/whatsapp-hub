@@ -1,0 +1,8 @@
+{{define "conteudo"}}
+<section class="cartao" aria-labelledby="apagada">
+{{template "estado" (dict "Tipo" "neutro" "Texto" "Conta apagada" "Grande" true "Id" "apagada")}}
+<p class="texto-corpo">A sessão, as mensagens, os agentes e os tokens de <strong>{{.Dados.Email}}</strong> foram apagados deste servidor.{{if .Dados.Deslogou}} O aparelho também saiu da lista de aparelhos conectados do seu WhatsApp.{{end}}</p>
+<p class="texto-apoio">As cópias de segurança noturnas são descartadas sozinhas quando vencem. Se voltar, você começa com uma conta nova e vazia.</p>
+{{template "botao" (dict "Texto" "Começar de novo" "Href" "/" "Largo" true)}}
+</section>
+{{end}}

@@ -200,13 +200,13 @@ func (p *Painel) CriarToken(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		p.Log.Info("painel: token de stream criado", "conta", c.ID, "token", tk.ID, "chats", len(tk.Chats))
-		v.Novo = &novoToken{Nome: tk.Nome, Valor: valor, URLHub: urlBase(r)}
+		v.Novo = &novoToken{Nome: tk.Nome, Valor: valor, URLHub: p.urlBase(r)}
 	}
 	if htmx(r) {
 		p.fragmento(w, "ajustes", "tokens", v)
 		return
 	}
-	p.paginaAjustesCom(w, r, c, p.vista(c.ID), v)
+	p.paginaAjustesCom(w, r, c, p.vista(r.Context(), c), v)
 }
 
 // RevogarToken apaga o token e derruba as conexões abertas com ele. De
@@ -238,7 +238,9 @@ func (p *Painel) RevogarToken(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case htmx(r) && deAgentes:
-		p.fragmento(w, "agentes", "com-acesso", v)
+		ca := p.vistaComAcesso(r.Context(), c.ID)
+		ca.Erro = v.Erro
+		p.fragmento(w, "agentes", "com-acesso", ca)
 	case htmx(r):
 		p.fragmento(w, "ajustes", "tokens", v)
 	case deAgentes:
@@ -249,11 +251,11 @@ func (p *Painel) RevogarToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Painel) paginaAjustesCom(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao, t vistaTokens) {
-	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{
-		Sessao: v, Tokens: t, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")),
-	}})
+	p.paginaAjustesTudo(w, r, http.StatusOK, c, v, t, vistaApagar{Frase: frase(c)})
 }
 
-// urlBase é o endereço público do hub (o HUB_URL do channel), montado do
-// host por onde o dono chegou.
-func urlBase(r *http.Request) string { return strings.TrimSuffix(urlMCP(r), "/mcp") }
+func (p *Painel) paginaAjustesTudo(w http.ResponseWriter, r *http.Request, status int, c contas.Conta, v vistaSessao, t vistaTokens, a vistaApagar) {
+	p.renderizarStatus(w, status, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{
+		Sessao: v, Tokens: t, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")), Apagar: a,
+	}})
+}

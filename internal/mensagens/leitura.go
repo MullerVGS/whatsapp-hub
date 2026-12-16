@@ -3,6 +3,7 @@ package mensagens
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"slices"
 	"strings"
 	"time"
@@ -252,4 +253,24 @@ func filtroTipo(tipo, coluna string) []string {
 		return []string{coluna + " NOT LIKE '%@g.us'"}
 	}
 	return nil
+}
+
+// Contar devolve quantas mensagens a conta tem no período [desde, ate),
+// fora status@broadcast.
+func (b *Banco) Contar(ctx context.Context, desde, ate time.Time) (int, error) {
+	var n int
+	err := b.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages
+		WHERE chat_jid <> ? AND timestamp >= ? AND timestamp < ?`, Status, desde.Unix(), ate.Unix()).Scan(&n)
+	return n, err
+}
+
+// MaisAntiga devolve o horário da mensagem mais antiga guardada, fora
+// status@broadcast (zero se não há nenhuma).
+func (b *Banco) MaisAntiga(ctx context.Context) (time.Time, error) {
+	var ts sql.NullInt64
+	err := b.q.QueryRowContext(ctx, `SELECT MIN(timestamp) FROM messages WHERE chat_jid <> ?`, Status).Scan(&ts)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return deUnix(ts), nil
 }

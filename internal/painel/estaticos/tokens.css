@@ -39,6 +39,12 @@
   --perigo-borda: rgba(248, 113, 113, .45);
   --perigo-halo: rgba(248, 113, 113, .15);
   --perigo-titulo: #FECACA;
+  /* Botão "Apagar minha conta": vermelho com 4.8:1 sobre o texto branco; cinza enquanto a frase não confere. */
+  --perigo-botao: #DC2626;
+  --perigo-botao-hover: #B91C1C;
+  --texto-sobre-perigo: #FFFFFF;
+  --desligado-fundo: #2A2F38;
+  --desligado-texto: #7D8796;
   --barra-fundo: rgba(11, 15, 20, .96);
   --grafico: #2B3A4D;
   --qr-fundo: #F3F6F9;
@@ -64,4 +70,5 @@
   --pilula-altura: 36px;
   --avatar-chat: 40px;
   --escolha-altura: 320px;
+  --grafico-altura: 52px;
 }

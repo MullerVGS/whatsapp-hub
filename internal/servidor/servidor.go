@@ -89,7 +89,8 @@ func Novo(o Opcoes) http.Handler {
 			o.Stream = tk
 		}
 	}
-	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Stream: o.Stream, Log: o.Log}
+	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Stream: o.Stream,
+		Eventos: o.Eventos, Arquivos: o.Arquivos, Log: o.Log}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saude", func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,29 @@
 {{template "cabecalho-conta" .Conta}}
 {{template "sessao" .Dados.Sessao}}
 {{- if .Dados.Sessao.Pareado}}
+{{with .Dados.Atividade}}
+<section class="cartao" aria-labelledby="atividade">
+{{template "titulo-cartao" (dict "Titulo" "Atividade" "Apoio" "últimos 7 dias" "Id" "atividade")}}
+<p class="atividade-total"><span class="atividade-numero">{{.Total}}</span> <span class="texto-apoio">{{.Resumo}}</span></p>
+{{if .Barras}}<ol class="grafico" aria-label="Mensagens por dia">
+{{range .Barras}}<li class="grafico-dia{{if .Hoje}} grafico-hoje{{end}}">
+<span class="grafico-trilho" aria-hidden="true"><span class="grafico-barra" style="height: {{.Altura}}%"></span></span>
+<span class="grafico-rotulo" aria-hidden="true">{{.Dia}}</span>
+<span class="oculto-visual">{{.Dia}}{{if .Hoje}} (hoje){{end}}: {{.Total}}</span>
+</li>
+{{end}}</ol>{{else}}<p class="texto-apoio">Nenhuma mensagem nos últimos 7 dias.</p>{{end}}
+</section>
+
+<section class="cartao cartao-lista" aria-labelledby="mais-ativas">
+<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "Mais ativas hoje" "Id" "mais-ativas")}}</div>
+{{range .MaisAtivas}}{{template "linha" (dict "Titulo" .Nome "Lateral" .Total "Href" .Href)}}
+{{else}}{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "mensagens"
+  "Titulo" "Nenhuma mensagem hoje"
+  "Texto" "As conversas com mais mensagens do dia aparecem aqui.")}}{{end}}
+</section>
+{{end}}
 <section class="cartao" aria-labelledby="conectar">
 {{template "titulo-cartao" (dict "Titulo" "Conectar um agente" "Id" "conectar")}}
 <p class="texto-apoio">No Claude ou no ChatGPT, adicione um conector com este endereço e entre com a sua conta.</p>

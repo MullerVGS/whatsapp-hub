@@ -164,7 +164,7 @@ func estaticoDe(t *testing.T, pagina, nome string) string {
 func TestPollingSemMudancaNaoRedesenha(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	_, corpo := h.req(t, "POST", "/parear", "a@x.com", url.Values{"telefone": {"5511912345678"}}, htmx)
-	m := regexp.MustCompile(`hx-vals='\{"versao": "([0-9a-f]+)"\}'`).FindStringSubmatch(corpo)
+	m := regexp.MustCompile(`hx-vals='\{"versao": "([0-9a-f]+)", "estado": "pareando"\}'`).FindStringSubmatch(corpo)
 	if m == nil {
 		t.Fatalf("bloco pareando sem a versão para o polling:\n%s", corpo)
 	}
