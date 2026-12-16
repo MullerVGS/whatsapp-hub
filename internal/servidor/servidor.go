@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/painel"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -16,6 +17,9 @@ type Opcoes struct {
 	// Sessoes cria o cliente de WhatsApp de cada conta (o falso nos testes).
 	Sessoes sessoes.Fabrica
 	Log     *slog.Logger
+	// OAuth atende /authorize, /login, /token, /register, /revoke e
+	// /.well-known/*; nil deixa essas rotas de fora.
+	OAuth *oauth.Servico
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -31,5 +35,8 @@ func Novo(o Opcoes) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /{$}", p.Inicio)
+	if o.OAuth != nil {
+		o.OAuth.Registrar(mux)
+	}
 	return mux
 }

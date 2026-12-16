@@ -14,6 +14,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 )
 
@@ -57,9 +58,23 @@ func serve() error {
 	}
 	defer store.Fechar()
 
+	var auth *oauth.Servico
+	if cfg.URLPublica == "" {
+		log.Warn("PUBLIC_URL vazio: OAuth desligado")
+	} else {
+		auth, err = oauth.Novo(oauth.Opcoes{
+			DataDir: cfg.DataDir, Contas: store, URLPublica: cfg.URLPublica, Apelidos: cfg.Apelidos,
+			Callbacks: cfg.Callbacks, DuracaoAcesso: cfg.DuracaoAcesso, DuracaoRefresh: cfg.DuracaoRefresh, Log: log,
+		})
+		if err != nil {
+			return err
+		}
+		defer auth.Fechar()
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           servidor.Novo(servidor.Opcoes{Contas: store, Log: log}),
+		Handler:           servidor.Novo(servidor.Opcoes{Contas: store, Log: log, OAuth: auth}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -1,0 +1,93 @@
+{
+ "clients": {
+  "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10": {
+   "redirect_uris": [
+    "https://claude.ai/api/mcp/auth_callback"
+   ],
+   "token_endpoint_auth_method": "none",
+   "grant_types": [
+    "authorization_code",
+    "refresh_token"
+   ],
+   "response_types": [
+    "code"
+   ],
+   "scope": "mcp",
+   "client_name": "Claude",
+   "client_id": "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10",
+   "client_id_issued_at": 1765000000,
+   "client_uri": null,
+   "logo_uri": null,
+   "contacts": null,
+   "tos_uri": null,
+   "policy_uri": null,
+   "jwks_uri": null,
+   "jwks": null,
+   "software_id": null,
+   "software_version": null,
+   "client_secret_expires_at": null,
+   "issuer": null,
+   "client_secret": null
+  },
+  "5d1e8b0a-3c4f-4a6b-8e2d-9f0a1b2c3d4e": {
+   "redirect_uris": [
+    "https://chatgpt.com/connector_platform_oauth_redirect"
+   ],
+   "token_endpoint_auth_method": "client_secret_post",
+   "grant_types": [
+    "authorization_code",
+    "refresh_token"
+   ],
+   "response_types": [
+    "code"
+   ],
+   "scope": "mcp",
+   "client_name": "ChatGPT",
+   "client_id": "5d1e8b0a-3c4f-4a6b-8e2d-9f0a1b2c3d4e",
+   "client_secret": "segredo-do-chatgpt-no-fork",
+   "client_id_issued_at": 1765000000,
+   "client_uri": null,
+   "logo_uri": null,
+   "contacts": null,
+   "tos_uri": null,
+   "policy_uri": null,
+   "jwks_uri": null,
+   "jwks": null,
+   "software_id": null,
+   "software_version": null,
+   "client_secret_expires_at": null,
+   "issuer": null
+  }
+ },
+ "access": {
+  "fb1164267f7acbbb30168e877cc6e5cdfa348f64524f1fff3135b98be2186d88": {
+   "client_id": "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10",
+   "scopes": [
+    "mcp"
+   ],
+   "resource": "https://hub.exemplo.dev/mcp",
+   "subject": "arthur@exemplo.com",
+   "expires_at": 4102444800
+  },
+  "5af40aaf7c519214eb3a0f073c8de0bd509f39f37e6f4ac78572ce14083e8917": {
+   "client_id": "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10",
+   "scopes": [
+    "mcp"
+   ],
+   "resource": "https://hub.exemplo.dev/mcp",
+   "subject": "arthur@exemplo.com",
+   "expires_at": 1700000000
+  }
+ },
+ "refresh": {
+  "8d33c07574f4608311a13234236615ba0c83f66645c98e835ab326545174a96a": {
+   "client_id": "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10",
+   "scopes": [
+    "mcp"
+   ],
+   "resource": "https://hub.exemplo.dev/mcp",
+   "subject": "arthur@exemplo.com",
+   "expires_at": 4102444800
+  }
+ }
+}
