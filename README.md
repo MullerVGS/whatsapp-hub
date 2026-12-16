@@ -12,6 +12,12 @@ O painel (templates, CSS e htmx embutidos, sem build) está descrito em `AGENTS.
 
 Documentação de produto em `pessoal/.scratch/whatsapp-hub/`; regras para agentes em `AGENTS.md`.
 
+## Métricas
+
+`GET /metrics` na mesma porta do serviço (`:8000`), no formato do Prometheus, para o vmagent da VPS (job `whatsapp`, alvo `whatsapp-hub:8000`). Responde só pela rede interna: pedido com cabeçalho de proxy (`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-Ip`, `Forwarded`, `Remote-Email`) recebe 404, e a rota não tem bypass no SSO.
+
+Os nomes são os do fork (`wa_conectado`, `wa_pareado`, `wa_ban_temporario`, `wa_sessao_eventos_total{tipo,motivo}`, `wa_envios_api_total{acao,destino,resultado}`, `wa_envio_erros_total{acao,codigo}`, `wa_conta_*_24h`, `wa_api_requisicoes_total{rota,status}`, `mcp_tool_*`…), mais `wa_backup_ok`, `wa_backup_ultimo_ok_timestamp_seconds` e `wa_backup_ultima_tentativa_timestamp_seconds`. Toda série leva `conta` = ID da conta (vazio em requisição sem conta). `destino="direto_novo"` é conversa direta sem nenhuma mensagem recebida da pessoa. Nenhum rótulo leva conteúdo, telefone, JID ou e-mail. O código fica em `internal/metricas`; uma tool que manda algo ao WhatsApp chama `contarEnvio` logo depois da chamada ao cliente.
+
 ## Backup e restauração
 
 O serviço faz backup toda noite (padrão 03:30, horário de São Paulo) de todos os bancos, com ele rodando: `hub.db` (contas e tokens OAuth) e, de cada conta, `sessão.db` (sessão do whatsmeow) e `mensagens.db`. Cada banco é copiado por `VACUUM INTO`, que lê um retrato consistente mesmo com escrita acontecendo, e a cópia passa por `PRAGMA integrity_check`. O dia é montado numa pasta temporária e só aparece com o nome da data quando está completo:
@@ -73,7 +79,7 @@ Depois de subir, confira no painel que a conta aparece conectada e com as mensag
 `whatsapp-hub channel` é um servidor MCP stdio que o Claude Code carrega como [channel](https://code.claude.com/docs/en/channels-reference): ele assina o `/stream` do hub com um token de stream e põe cada evento (mensagem, reação, edição, apagada, estado da sessão) na sessão aberta, como `<channel source="whatsapp" tipo="mensagem" chat_jid="…" …>[Tarefas] Arthur, 00:22: …</channel>`. É só de leitura; para ler a conversa inteira ou responder, a sessão usa as tools do MCP do hub. Mensagens enviadas pela própria API ficam de fora.
 
 1. Instale o binário no `PATH`: `go build -o ~/.local/bin/whatsapp-hub ./cmd/whatsapp-hub`.
-2. Crie um token de stream no painel (bloco Eventos), com os chats que a sessão deve receber.
+2. No painel, em Ajustes › Tokens de stream › Novo token, dê um nome (o computador onde o channel vai rodar) e marque as conversas que a sessão deve receber. O valor (`hub_st_…`) aparece uma vez só, com o botão de copiar, junto com o `HUB_URL` (o mesmo endereço do painel). Guarde-o num gerenciador de senhas ou no ambiente da sessão; perdeu, crie outro e revogue o velho.
 3. Registre o servidor no `.mcp.json` do projeto (ou em `~/.claude.json` para todos os projetos):
 
    ```json
@@ -112,6 +118,13 @@ Variáveis:
 Se cair, o channel reconecta com backoff (1 s até 60 s) e `Last-Event-ID`, sem perder nem repetir evento; sem nada do hub (nem o `: ping` de 25 s) por 75 s, a conexão é dada por morta. Token recusado (401/403), redirecionamento para o login do SSO ou resposta que não é `text/event-stream` param o channel com a explicação no stderr e um aviso na sessão. Para ver o stderr: `claude --debug …` e `~/.claude/debug/<sessão>.txt`; `/mcp` mostra o estado do servidor.
 
 O channel responde ao handshake por `initialize` e recusa a revisão 2026-07-28 do MCP, que não carrega channels. Se mesmo assim ele não registrar, rode o Claude Code com `MCP_PROTOCOL_NEGOTIATION=legacy`.
+
+### Tokens e o `/stream`
+
+- O filtro de conversas vale no servidor: um token só recebe os eventos das conversas marcadas, mais os de sessão (conectou, caiu, ban, 463), que não são de uma conversa. Por isso o cursor (`id:`) pula números.
+- O hub guarda só o hash SHA-256 do token. Ajustes e Agentes (em "Com acesso") mostram nome, conversas, criação e uso ("em uso agora" enquanto há conexão aberta). Revogar derruba na hora a conexão aberta; o channel recebe 401 ao voltar e para com um aviso na sessão.
+- Para conferir à mão: `curl -N -H "Authorization: Bearer $HUB_STREAM_TOKEN" https://<endereço do hub>/stream` (com `-H 'Last-Event-ID: <cursor>'` para retomar). Sem `Last-Event-ID`, vem só o que chegar depois de conectar; `: ping` a cada 25 s.
+- Na borda, `/stream` precisa de bypass do SSO (como `/mcp`); o hub nunca lê o `Remote-Email` ali.
 
 ## Importar uma instância do fork
 

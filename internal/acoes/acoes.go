@@ -90,14 +90,16 @@ func Registrar(ctx context.Context, b *mensagens.Banco, a Acao) error {
 // exige que toda escrita tenha readOnlyHint=false, salvo esta.
 const LeituraQueReage = "read_and_confirm"
 
-// escritas são as tools que mudam algo no WhatsApp: enviam, reagem, editam
-// ou apagam. Tool nova com readOnlyHint=false entra aqui (o teste do MCP
-// confere, nos dois sentidos).
+// escritas são as tools que não só leem: as que mudam algo no WhatsApp
+// (enviam, reagem, editam ou apagam) e create_upload_url, que abre um link
+// para gravar arquivo no servidor. Tool nova com readOnlyHint=false entra
+// aqui (o teste do MCP confere, nos dois sentidos).
 var escritas = []string{
 	"send_message", "send_file", "react_to_message", "edit_message", "delete_message", LeituraQueReage,
+	"create_upload_url",
 }
 
-// Escrita diz se a tool muda algo no WhatsApp (filtro "Escritas" do painel).
+// Escrita diz se a tool não é só leitura (filtro "Escritas" do painel).
 func Escrita(tool string) bool { return slices.Contains(escritas, tool) }
 
 // Listar devolve as ações mais recentes primeiro (limite padrão 100, máximo 1000).

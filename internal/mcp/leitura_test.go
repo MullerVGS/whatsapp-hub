@@ -517,8 +517,9 @@ func TestLeituraAnotacoesELogDeAcoes(t *testing.T) {
 	for _, tl := range lt.Tools {
 		nomes[tl.Name] = true
 		an := tl.Annotations
-		// As de escrita têm as anotações conferidas em TestAnotacoesDasAcoes.
-		if !acoes.Escrita(tl.Name) && (an == nil || !an.ReadOnlyHint || an.DestructiveHint == nil || *an.DestructiveHint ||
+		// As de escrita têm as anotações conferidas em TestAnotacoesDasAcoes, e
+		// get_media (leitura que vai à CDN do WhatsApp) em TestAnotacoesDosArquivos.
+		if !acoes.Escrita(tl.Name) && tl.Name != "get_media" && (an == nil || !an.ReadOnlyHint || an.DestructiveHint == nil || *an.DestructiveHint ||
 			an.OpenWorldHint == nil || *an.OpenWorldHint) {
 			t.Errorf("%s: anotações %+v", tl.Name, an)
 		}

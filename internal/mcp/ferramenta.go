@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +25,8 @@ type Chamada struct {
 	// Chat é o chat sobre o qual a tool agiu, para o log de ações; a tool
 	// preenche quando houver um.
 	Chat string
+	// Base é o endereço público por onde o pedido chegou, para os links.
+	Base string
 }
 
 // Ferramenta descreve uma tool. In é a struct dos argumentos: o esquema sai
@@ -77,6 +80,7 @@ func adicionar[In any](s *Servico, srv *sdk.Server, f Ferramenta[In]) {
 		}
 		p.Enum = l
 	}
+	s.o.Metricas.PrepararTool(f.Nome)
 	tool := &sdk.Tool{Name: f.Nome, Description: f.Descricao, Annotations: f.Anotacoes, InputSchema: esquema}
 	sdk.AddTool(srv, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
 		res, err := s.rodar(ctx, req, f.Nome, func(c *Chamada) (*sdk.CallToolResult, error) { return f.Rodar(ctx, c, in) })
@@ -97,7 +101,7 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 		s.o.Log.Error("mcp: abrir mensagens.db", "conta", a.Conta.ID, "erro", err)
 		return nil, errors.New("erro interno ao abrir as conversas da conta")
 	}
-	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b}
+	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b, Base: baseDe(req)}
 	defer func() {
 		if p := recover(); p != nil {
 			s.o.Log.Error("mcp: pânico na tool", "tool", nome, "conta", a.Conta.ID, "panico", fmt.Sprint(p))
@@ -112,8 +116,23 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 		if e := acoes.Registrar(context.WithoutCancel(ctx), b, acao); e != nil {
 			s.o.Log.Error("mcp: log de ações", "conta", a.Conta.ID, "erro", e)
 		}
+		s.o.Metricas.Tool(a.Conta.ID, nome, err == nil, d, caracteres(res))
 		s.o.Log.Info("mcp: tool", "tool", nome, "conta", a.Conta.ID, "cliente", c.ClienteID,
 			"ms", d.Milliseconds(), "sucesso", err == nil)
 	}()
 	return f(c)
+}
+
+// caracteres é o tamanho do texto da resposta.
+func caracteres(res *sdk.CallToolResult) int {
+	if res == nil {
+		return 0
+	}
+	n := 0
+	for _, c := range res.Content {
+		if t, ok := c.(*sdk.TextContent); ok {
+			n += utf8.RuneCountInString(t.Text)
+		}
+	}
+	return n
 }

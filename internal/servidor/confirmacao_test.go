@@ -31,9 +31,25 @@ func toggleDe(t *testing.T, corpo string, chat types.JID) string {
 	return corpo[ini : i+fim]
 }
 
+// bloco recorta o cartão "Confirmação automática" de Ajustes (o de tokens
+// também lista as conversas).
+func bloco(t *testing.T, corpo string) string {
+	t.Helper()
+	i := strings.Index(corpo, `id="bloco-confirmacao"`)
+	if i < 0 {
+		t.Fatalf("sem o bloco de confirmação:\n%s", corpo)
+	}
+	fim := strings.Index(corpo[i:], `<div id="tokens-stream">`)
+	if fim < 0 {
+		t.Fatalf("bloco de confirmação sem o de tokens depois:\n%s", corpo)
+	}
+	return corpo[i : i+fim]
+}
+
 func TestConfirmacaoSemConversasDizQueNaoHa(t *testing.T) {
 	a := subir(t)
 	_, corpo := a.get(t, "/ajustes", "dono@x.com")
+	corpo = bloco(t, corpo)
 	deve(t, corpo, "Confirmação automática", "Ainda não há conversas")
 	naoDeve(t, corpo, `role="switch"`)
 }
@@ -46,7 +62,7 @@ func TestConfirmacaoMarcarEDesmarcarPeloPainel(t *testing.T) {
 	f.Emitir(evTexto("A1", jBruno, jBruno, false, "Bruno", "oi", tBase))
 	f.Emitir(evTexto("A2", jFamilia, jMaria, false, "Maria", "bom dia", tBase.Add(time.Hour)))
 
-	p := h.pagina(t, "/ajustes", "dono@x.com")
+	p := bloco(t, h.pagina(t, "/ajustes", "dono@x.com"))
 	deve(t, p, "Confirmação automática", "Bruno Arruda", "Família", `aria-label="Conversas recentes"`,
 		`hx-post="/ajustes/confirmacao"`, `name="ligado"`, `role="switch"`)
 	naoDeve(t, p, "Ainda não há conversas", `aria-label="Conversas marcadas"`, " checked")
@@ -57,7 +73,7 @@ func TestConfirmacaoMarcarEDesmarcarPeloPainel(t *testing.T) {
 		t.Fatalf("ligar: %d %s", st, linha)
 	}
 	// Marcados primeiro, fora das recentes.
-	p = h.pagina(t, "/ajustes", "dono@x.com")
+	p = bloco(t, h.pagina(t, "/ajustes", "dono@x.com"))
 	marcados, recentes := strings.Index(p, `aria-label="Conversas marcadas"`), strings.Index(p, `aria-label="Conversas recentes"`)
 	if marcados < 0 || recentes < marcados {
 		t.Fatalf("marcados não vêm primeiro:\n%s", p)
@@ -74,7 +90,7 @@ func TestConfirmacaoMarcarEDesmarcarPeloPainel(t *testing.T) {
 	if st != http.StatusOK || !strings.Contains(p, "<h1>Ajustes</h1>") {
 		t.Fatalf("desligar sem htmx = %d:\n%s", st, p)
 	}
-	naoDeve(t, p, `aria-label="Conversas marcadas"`, " checked")
+	naoDeve(t, bloco(t, p), `aria-label="Conversas marcadas"`, " checked")
 
 	// Outra conta não vê a marca nem pode marcar conversa que não tem.
 	h.req(t, "POST", "/ajustes/confirmacao", "dono@x.com", marcarForm(jBruno, true), htmx)
@@ -82,7 +98,7 @@ func TestConfirmacaoMarcarEDesmarcarPeloPainel(t *testing.T) {
 		t.Fatalf("marcar conversa alheia = %d, quero 404", st)
 	}
 	_, outra := h.req(t, "GET", "/ajustes", "outra@x.com", nil, nil)
-	naoDeve(t, outra, "Bruno Arruda", " checked")
+	naoDeve(t, bloco(t, outra), "Bruno Arruda", " checked")
 	// Desmarcar o que não existe não é erro.
 	if st, _ := h.req(t, "POST", "/ajustes/confirmacao", "outra@x.com", marcarForm(jBruno, false), htmx); st != http.StatusOK {
 		t.Fatalf("desmarcar inexistente = %d", st)
@@ -101,13 +117,16 @@ func TestConfirmacaoBuscaAchaOutrasConversas(t *testing.T) {
 	f.Emitir(evTexto("S1", jBruno, jBruno, false, "Bruno", "antiga", tBase.Add(-24*time.Hour)))
 
 	// Sem busca, só as mais recentes: Bruno (a mais velha) fica de fora.
-	p := h.pagina(t, "/ajustes", "dono@x.com")
+	p := bloco(t, h.pagina(t, "/ajustes", "dono@x.com"))
 	deve(t, p, "Contato 11", `id="busca-confirmacao"`, `hx-get="/ajustes/confirmacao"`)
 	naoDeve(t, p, "Bruno Arruda")
 
 	// A busca (fragmento do htmx e página inteira) acha pelo nome, sem caixa.
 	for _, caminho := range []string{"/ajustes/confirmacao?q=bruno", "/ajustes?q=BRUNO"} {
 		r := h.pagina(t, caminho, "dono@x.com")
+		if strings.HasPrefix(caminho, "/ajustes?") {
+			r = bloco(t, r)
+		}
 		deve(t, r, "Bruno Arruda", `aria-label="Resultado da busca"`)
 		naoDeve(t, r, "Contato 11")
 	}
@@ -118,7 +137,7 @@ func TestConfirmacaoBuscaAchaOutrasConversas(t *testing.T) {
 
 	// Marcada pela busca, aparece entre os marcados na página sem busca.
 	h.req(t, "POST", "/ajustes/confirmacao", "dono@x.com", marcarForm(jBruno, true), htmx)
-	p = h.pagina(t, "/ajustes", "dono@x.com")
+	p = bloco(t, h.pagina(t, "/ajustes", "dono@x.com"))
 	if tg := toggleDe(t, p, jBruno); !strings.Contains(tg, " checked") {
 		t.Fatalf("Bruno marcada não aparece ligada: %s", tg)
 	}
@@ -142,7 +161,7 @@ func TestConfirmacaoPostConfereOrigemELogin(t *testing.T) {
 	if st, _ := h.req(t, "GET", "/ajustes/confirmacao", "", nil, nil); st != http.StatusUnauthorized {
 		t.Fatalf("busca sem login = %d", st)
 	}
-	naoDeve(t, h.pagina(t, "/ajustes", "dono@x.com"), " checked")
+	naoDeve(t, bloco(t, h.pagina(t, "/ajustes", "dono@x.com")), " checked")
 	if st, _ := h.req(t, "POST", "/ajustes/confirmacao", "dono@x.com", marcarForm(jBruno, true), map[string]string{"Origin": h.srv.URL, "HX-Request": "true"}); st != http.StatusOK {
 		t.Fatalf("mesma origem = %d", st)
 	}

@@ -149,6 +149,11 @@ func TestReadAndConfirmLeReageENaoRepete(t *testing.T) {
 	if strings.Contains(e.logs.String(), "Comprar") {
 		t.Fatal("conteúdo no log do processo")
 	}
+	// As reações contam nas métricas como as do react_to_message.
+	m := e.metricas(t)
+	A := `conta="` + e.contaID(t, "a@x.com") + `"`
+	serie(t, m, `wa_envios_api_total{`+A+`,acao="reacao",destino="grupo",resultado="ok"} 4`)
+	serie(t, m, `mcp_tool_chamadas_total{`+A+`,tool="read_and_confirm",resultado="ok"} 3`)
 }
 
 func TestReadAndConfirmPainelMudaNaHora(t *testing.T) {
