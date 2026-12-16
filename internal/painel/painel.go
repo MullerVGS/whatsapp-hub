@@ -1,13 +1,18 @@
-// Package painel serve a página do dono da conta.
+// Package painel serve as páginas do dono da conta.
 //
 // O painel só é alcançável atrás do SSO do Pangolin, que injeta o cabeçalho
 // Remote-Email; é nele que a conta é identificada. Nenhuma rota pública pode
 // confiar nesse cabeçalho.
+//
+// Templates, CSS, JS e o htmx vêm embutidos no binário (telas.go). Como uma
+// tela nova se monta está no AGENTS.md do repositório.
 package painel
 
 import (
-	"embed"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -16,14 +21,6 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
-
-//go:embed modelos/*.html
-var arquivos embed.FS
-
-//go:embed estatico
-var estatico embed.FS
-
-var modelos = template.Must(template.ParseFS(arquivos, "modelos/*.html"))
 
 // CabecalhoEmail é o cabeçalho que o SSO preenche com o e-mail de quem entrou.
 const CabecalhoEmail = "Remote-Email"
@@ -35,28 +32,20 @@ type Painel struct {
 	Log     *slog.Logger
 }
 
-// vistaSessao é o bloco de estado/pareamento da página.
-type vistaSessao struct {
-	sessoes.Situacao
-	QRSVG template.HTML
-	// Erro é a recusa do formulário (telefone inválido).
-	Erro string
-	// Atualizar diz se o bloco se recarrega sozinho (htmx).
-	Atualizar bool
-	Intervalo string
+// Registrar põe as rotas do painel e dos estáticos no mux.
+func (p *Painel) Registrar(mux *http.ServeMux) {
+	mux.Handle("GET /estaticos/", Estaticos())
+	mux.HandleFunc("GET /{$}", p.Inicio)
+	mux.HandleFunc("GET /mensagens", p.Mensagens)
+	mux.HandleFunc("GET /agentes", p.Agentes)
+	mux.HandleFunc("GET /ajustes", p.Ajustes)
+	mux.HandleFunc("GET /sessao", p.Sessao)
+	mux.HandleFunc("POST /parear", p.Parear)
+	mux.HandleFunc("POST /desparear", p.Desparear)
 }
 
-type vistaInicio struct {
-	Conta  contas.Conta
-	Sessao vistaSessao
-}
-
-// Estatico serve os arquivos embutidos (htmx) em /estatico/.
-func Estatico() http.Handler {
-	return http.FileServerFS(estatico)
-}
-
-// conta identifica a conta pelo Remote-Email, criando-a no primeiro acesso.
+// conta identifica quem entrou pelo Remote-Email, criando a conta no primeiro
+// acesso. Sem o cabeçalho responde 401 sem citar o produto e devolve false.
 func (p *Painel) conta(w http.ResponseWriter, r *http.Request) (contas.Conta, bool) {
 	email := r.Header.Get(CabecalhoEmail)
 	if email == "" {
@@ -65,13 +54,13 @@ func (p *Painel) conta(w http.ResponseWriter, r *http.Request) (contas.Conta, bo
 		_, _ = w.Write([]byte("Acesso restrito.\n"))
 		return contas.Conta{}, false
 	}
-	conta, err := p.Contas.ObterOuCriar(r.Context(), email)
+	c, err := p.Contas.ObterOuCriar(r.Context(), email)
 	if err != nil {
 		p.Log.Error("obter conta", "erro", err)
 		http.Error(w, "Erro interno.", http.StatusInternalServerError)
 		return contas.Conta{}, false
 	}
-	return conta, true
+	return c, true
 }
 
 // mesmaOrigem recusa POST vindo de outro site (o cookie do SSO iria junto).
@@ -87,6 +76,22 @@ func mesmaOrigem(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+func htmx(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// vistaSessao é o bloco de estado e pareamento (parcial "sessao").
+type vistaSessao struct {
+	sessoes.Situacao
+	QRSVG template.HTML
+	// Erro é a recusa do formulário (telefone inválido).
+	Erro string
+	// Atualizar diz se o bloco se consulta sozinho (htmx) e a cada quanto.
+	Atualizar bool
+	Intervalo string
+	// Versao resume o que o bloco mostra: o polling manda a que tem e o
+	// servidor responde 204 se nada mudou, sem redesenhar o bloco.
+	Versao string
 }
 
 func (p *Painel) vista(contaID string) vistaSessao {
@@ -105,45 +110,83 @@ func (p *Painel) vista(contaID string) vistaSessao {
 	case v.Pareado:
 		v.Atualizar, v.Intervalo = true, "10s"
 	}
+	v.versionar()
 	return v
 }
 
-// responder devolve só o bloco da sessão para o htmx, ou a página inteira.
-func (p *Painel) responder(w http.ResponseWriter, r *http.Request, conta contas.Conta, v vistaSessao) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	var err error
-	if r.Header.Get("HX-Request") == "true" {
-		err = modelos.ExecuteTemplate(w, "sessao", v)
-	} else {
-		err = modelos.ExecuteTemplate(w, "inicio.html", vistaInicio{Conta: conta, Sessao: v})
-	}
-	if err != nil {
-		p.Log.Error("renderizar painel", "erro", err)
-	}
+func (v *vistaSessao) versionar() {
+	h := sha256.Sum256([]byte(fmt.Sprintf("%t|%t|%t|%s|%s|%s|%s", v.Pareado, v.Conectado, v.Pareando, v.Codigo, v.QR, v.Aviso, v.Erro)))
+	v.Versao = hex.EncodeToString(h[:8])
 }
 
-// Inicio mostra a página principal, criando a conta no primeiro acesso.
+type dadosInicio struct {
+	Sessao vistaSessao
+	URLMCP string
+}
+
+type dadosAjustes struct{ Sessao vistaSessao }
+
+type dadosAgentes struct{ URLMCP string }
+
+// Inicio mostra o estado do número: sem número chama para parear, pareando
+// mostra código e QR, conectado mostra o estado.
 func (p *Painel) Inicio(w http.ResponseWriter, r *http.Request) {
-	conta, ok := p.conta(w, r)
+	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := modelos.ExecuteTemplate(w, "inicio.html", vistaInicio{Conta: conta, Sessao: p.vista(conta.ID)}); err != nil {
-		p.Log.Error("renderizar início", "erro", err)
-	}
+	p.paginaInicio(w, r, c, p.vista(c.ID))
 }
 
-// Sessao devolve o bloco de estado da sessão (usado pelo polling do htmx).
-func (p *Painel) Sessao(w http.ResponseWriter, r *http.Request) {
-	conta, ok := p.conta(w, r)
+func (p *Painel) paginaInicio(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
+	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c, Dados: dadosInicio{Sessao: v, URLMCP: urlMCP(r)}})
+}
+
+// Mensagens lista as conversas (vazia até haver consulta no painel).
+func (p *Painel) Mensagens(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	r.Header.Set("HX-Request", "true")
-	p.responder(w, r, conta, p.vista(conta.ID))
+	p.renderizar(w, "mensagens", Pagina{Titulo: "Mensagens", Secao: SecaoMensagens, Conta: c})
+}
+
+// Agentes mostra como conectar um agente, quem tem acesso e o que fizeram.
+func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	p.renderizar(w, "agentes", Pagina{Titulo: "Agentes", Secao: SecaoAgentes, Conta: c, Dados: dadosAgentes{URLMCP: urlMCP(r)}})
+}
+
+// Ajustes reúne conta, confirmação automática, tokens de stream e sessão (desparear).
+func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	p.paginaAjustes(w, c, p.vista(c.ID))
+}
+
+func (p *Painel) paginaAjustes(w http.ResponseWriter, c contas.Conta, v vistaSessao) {
+	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{Sessao: v}})
+}
+
+// Sessao devolve o bloco da sessão, consultado pelo polling do htmx. Com a
+// versão que o navegador já mostra e nada mudado, responde 204 (o htmx não troca).
+func (p *Painel) Sessao(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	v := p.vista(c.ID)
+	if versao := r.URL.Query().Get("versao"); versao != "" && versao == v.Versao {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	p.fragmento(w, "inicio", "sessao", v)
 }
 
 // Parear pede o código e o QR para o telefone do formulário.
@@ -151,34 +194,58 @@ func (p *Painel) Parear(w http.ResponseWriter, r *http.Request) {
 	if !mesmaOrigem(w, r) {
 		return
 	}
-	conta, ok := p.conta(w, r)
+	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	_, err := p.Sessoes.Parear(r.Context(), conta.ID, r.FormValue("telefone"))
-	v := p.vista(conta.ID)
+	_, err := p.Sessoes.Parear(r.Context(), c.ID, r.FormValue("telefone"))
+	v := p.vista(c.ID)
 	switch {
 	case errors.Is(err, sessoes.ErrTelefoneInvalido):
 		v.Erro = "Número inválido. Use DDI + DDD + número, por exemplo 55 11 91234-5678."
 	case err != nil && !errors.Is(err, sessoes.ErrJaPareado):
-		p.Log.Warn("parear", "conta", conta.ID, "erro", err)
+		p.Log.Warn("parear", "conta", c.ID, "erro", err)
 	}
-	p.responder(w, r, conta, v)
+	v.versionar()
+	if htmx(r) {
+		p.fragmento(w, "inicio", "sessao", v)
+		return
+	}
+	p.paginaInicio(w, r, c, v)
 }
 
-// Desparear encerra a sessão da conta e mantém a pasta com as mensagens.
+// Desparear encerra a sessão da conta e mantém a pasta com as mensagens. O
+// botão fica em Ajustes, que pede de volta o cartão dele (HX-Target).
 func (p *Painel) Desparear(w http.ResponseWriter, r *http.Request) {
 	if !mesmaOrigem(w, r) {
 		return
 	}
-	conta, ok := p.conta(w, r)
+	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	err := p.Sessoes.Desparear(r.Context(), conta.ID)
-	v := p.vista(conta.ID)
+	err := p.Sessoes.Desparear(r.Context(), c.ID)
+	v := p.vista(c.ID)
 	if err != nil {
 		v.Erro = "Não foi possível desparear. Tente de novo."
+		v.versionar()
 	}
-	p.responder(w, r, conta, v)
+	switch {
+	case htmx(r) && r.Header.Get("HX-Target") == "sessao-ajustes":
+		p.fragmento(w, "ajustes", "sessao-ajustes", v)
+	case htmx(r):
+		p.fragmento(w, "inicio", "sessao", v)
+	default:
+		p.paginaAjustes(w, c, v)
+	}
+}
+
+// urlMCP é o endereço público do MCP, montado do host por onde o dono chegou.
+// O endpoint é um só; a conta sai do token, não do endereço.
+func urlMCP(r *http.Request) string {
+	esquema := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		esquema = "https"
+	}
+	return esquema + "://" + r.Host + "/mcp"
 }

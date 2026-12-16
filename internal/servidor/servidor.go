@@ -41,11 +41,7 @@ func Novo(o Opcoes) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.Handle("GET /estatico/", painel.Estatico())
-	mux.HandleFunc("GET /{$}", p.Inicio)
-	mux.HandleFunc("GET /sessao", p.Sessao)
-	mux.HandleFunc("POST /parear", p.Parear)
-	mux.HandleFunc("POST /desparear", p.Desparear)
+	p.Registrar(mux)
 	if o.OAuth != nil {
 		o.OAuth.Registrar(mux)
 	}

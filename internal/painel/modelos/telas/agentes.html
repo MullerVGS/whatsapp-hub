@@ -1,0 +1,28 @@
+{{define "conteudo"}}
+{{template "cabecalho-secao" (dict "Titulo" "Agentes")}}
+
+<section class="cartao" aria-labelledby="conectar">
+{{template "titulo-cartao" (dict "Titulo" "Conectar um agente" "Id" "conectar")}}
+<p class="texto-apoio">No Claude ou no ChatGPT, adicione um conector com este endereço e entre com a sua conta.</p>
+{{template "copiar" (dict "Valor" .Dados.URLMCP "Rotulo" "endereço do MCP")}}
+</section>
+
+<section class="cartao cartao-lista" aria-labelledby="com-acesso">
+<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "Com acesso" "Id" "com-acesso")}}</div>
+{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "agentes"
+  "Titulo" "Nenhum agente conectado ainda"
+  "Texto" "Quando você autorizar um conector, ele aparece aqui e pode ser revogado a qualquer momento.")}}
+</section>
+
+<section class="cartao cartao-lista" aria-labelledby="o-que-fizeram">
+<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "O que fizeram" "Id" "o-que-fizeram")}}</div>
+{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "lista"
+  "Titulo" "Nenhuma ação registrada"
+  "Texto" "Cada chamada de um agente aparece aqui, com a hora e se deu certo.")}}
+<p class="cartao-rodape texto-apoio">Sem conteúdo das mensagens: só a ação, a conversa e o resultado.</p>
+</section>
+{{end}}

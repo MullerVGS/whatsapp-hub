@@ -1,0 +1,9 @@
+{{/* copiar: caixa com o valor e o botão de copiar. Chaves: Valor; Rotulo (o que é copiado, lido pelo leitor de tela:
+   "endereço do MCP"); Tipo do botão ("primario" padrão).
+   botao-copiar: só o botão, para quando o valor já aparece grande (código de pareamento). Mesmas chaves. */}}
+{{define "copiar"}}<div class="copiavel">
+<code class="copiavel-valor">{{quebravel .Valor}}</code>
+{{template "botao-copiar" .}}
+</div>{{end}}
+
+{{define "botao-copiar"}}<button class="botao botao-{{or .Tipo "primario"}} botao-copiar" type="button" data-copiar="{{.Valor}}"><span data-copiar-rotulo>Copiar</span>{{with .Rotulo}}<span class="oculto-visual"> {{.}}</span>{{end}}</button>{{end}}

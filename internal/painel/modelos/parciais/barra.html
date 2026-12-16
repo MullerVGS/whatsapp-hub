@@ -1,0 +1,9 @@
+{{/* barra: navegação de baixo. Argumento: a seção atual ("inicio", "mensagens", "agentes", "ajustes"). */}}
+{{define "barra"}}<nav class="barra" aria-label="Seções">
+<ul class="barra-itens">
+<li><a class="barra-item" href="/"{{if eq . "inicio"}} aria-current="page"{{end}}>{{template "icone" "inicio"}}Início</a></li>
+<li><a class="barra-item" href="/mensagens"{{if eq . "mensagens"}} aria-current="page"{{end}}>{{template "icone" "mensagens"}}Mensagens</a></li>
+<li><a class="barra-item" href="/agentes"{{if eq . "agentes"}} aria-current="page"{{end}}>{{template "icone" "agentes"}}Agentes</a></li>
+<li><a class="barra-item" href="/ajustes"{{if eq . "ajustes"}} aria-current="page"{{end}}>{{template "icone" "ajustes"}}Ajustes</a></li>
+</ul>
+</nav>{{end}}

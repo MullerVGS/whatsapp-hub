@@ -1,0 +1,11 @@
+{{/* toggle: chave liga/desliga numa linha de .cartao-lista. Chaves: Id, Nome, Rotulo, Apoio, Ligado, Valor, Desativado, HxPost. */}}
+{{define "toggle"}}<label class="toggle" for="{{.Id}}">
+<span class="toggle-texto">
+<span class="toggle-rotulo">{{.Rotulo}}</span>
+{{with .Apoio}}<span class="toggle-apoio">{{.}}</span>{{end}}
+</span>
+<input class="toggle-entrada" type="checkbox" role="switch" id="{{.Id}}" name="{{or .Nome .Id}}"
+{{- with .Valor}} value="{{.}}"{{end}}{{if .Ligado}} checked{{end}}{{if .Desativado}} disabled{{end}}
+{{- with .HxPost}} hx-post="{{.}}" hx-trigger="change"{{end}}>
+<span class="toggle-trilho" aria-hidden="true"></span>
+</label>{{end}}

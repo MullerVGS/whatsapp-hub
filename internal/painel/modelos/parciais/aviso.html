@@ -1,0 +1,8 @@
+{{/* aviso: Tipo "ambar" (padrão) | "vermelho"; Titulo; Texto. */}}
+{{define "aviso"}}<section class="aviso aviso-{{or .Tipo "ambar"}}">
+{{template "icone" "alerta"}}
+<div class="aviso-texto">
+<h2 class="aviso-titulo">{{.Titulo}}</h2>
+{{with .Texto}}<p class="aviso-corpo">{{.}}</p>{{end}}
+</div>
+</section>{{end}}

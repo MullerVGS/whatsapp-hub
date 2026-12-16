@@ -1,0 +1,11 @@
+{{define "conteudo"}}
+{{template "cabecalho-conta" .Conta}}
+{{template "sessao" .Dados.Sessao}}
+{{- if .Dados.Sessao.Pareado}}
+<section class="cartao" aria-labelledby="conectar">
+{{template "titulo-cartao" (dict "Titulo" "Conectar um agente" "Id" "conectar")}}
+<p class="texto-apoio">No Claude ou no ChatGPT, adicione um conector com este endereço e entre com a sua conta.</p>
+{{template "copiar" (dict "Valor" .Dados.URLMCP "Rotulo" "endereço do MCP")}}
+</section>
+{{- end}}
+{{end}}

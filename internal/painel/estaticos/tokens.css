@@ -1,0 +1,63 @@
+/*
+ * Tokens do painel: a única fonte de cor, tipo, raio e medida.
+ * Os CSS de componentes e os templates só usam var(--…); valor novo nasce aqui.
+ */
+:root {
+  --fundo: #0B0F14;
+  --fundo-barra: #0E131A;
+  --superficie: #121821;
+  --superficie-2: #18202B;
+  --borda: #243041;
+  --borda-campo: #2E3B4E;
+  --divisor: #1C2532;
+  --texto: #E7ECF2;
+  --texto-2: #D6DCE4;
+  --texto-3: #B4BDC9;
+  --apoio: #98A3B3;
+  --acento: #6EE7B7;
+  --acento-claro: #A7F3D0;
+  --acento-fundo: rgba(110, 231, 183, .12);
+  --info: #93C5FD;
+  --aviso: #FBBF24;
+  --aviso-texto: #FDE68A;
+  --aviso-fundo: rgba(251, 191, 36, .08);
+  --perigo: #F87171;
+  --perigo-texto: #FCA5A5;
+  --perigo-forte: #EF4444;
+  --perigo-fundo: rgba(248, 113, 113, .05);
+  --escrita: #FCD34D;
+  --bolha-eu: #16241F;
+  --bolha-agente: #14202E;
+
+  /* Cores que o protótipo usava soltas. */
+  --acento-borda: rgba(110, 231, 183, .4);
+  --acento-halo: rgba(110, 231, 183, .15);
+  --aviso-borda: rgba(251, 191, 36, .35);
+  --aviso-halo: rgba(251, 191, 36, .15);
+  --perigo-borda: rgba(248, 113, 113, .45);
+  --perigo-halo: rgba(248, 113, 113, .15);
+  --perigo-titulo: #FECACA;
+  --barra-fundo: rgba(11, 15, 20, .96);
+  --grafico: #2B3A4D;
+  --qr-fundo: #F3F6F9;
+  --qr-modulo: #0B0F14;
+
+  --fonte: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fonte-titulo: 'Space Grotesk', Inter, system-ui, sans-serif;
+  --fonte-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --tipo-11: 11px; --tipo-12: 12px; --tipo-13: 13px; --tipo-14: 14px; --tipo-15: 15px;
+  --tipo-titulo: 26px; --tipo-destaque: 30px;
+  /* 16 px no campo evita o zoom do iOS ao focar. */
+  --tipo-campo: 16px;
+  --tipo-estado: 22px;
+  --tipo-tela: 28px;
+  --tipo-codigo: 32px;
+
+  --raio-cartao: 16px; --raio-campo: 12px; --raio-botao: 10px; --raio-pilula: 999px;
+  --esp-1: 4px; --esp-2: 8px; --esp-3: 12px; --esp-4: 16px; --esp-5: 20px; --esp-6: 24px;
+  --esp-cartao: 18px;
+  --esp-topo-largo: 40px;
+  --alvo-min: 44px; --barra-altura: 76px; --largura-max: 560px;
+  --campo-altura: 48px;
+  --pilula-altura: 36px;
+}

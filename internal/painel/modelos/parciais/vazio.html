@@ -1,0 +1,10 @@
+{{/* vazio: estado vazio honesto. Chaves: Icone, Titulo, Texto, Acao (dict do parcial botao, opcional),
+   Compacto (linha dentro de um .cartao-lista, em vez do bloco centralizado). */}}
+{{define "vazio"}}<div class="vazio{{if .Compacto}} vazio-compacto{{end}}">
+{{with .Icone}}<span class="vazio-icone">{{template "icone" .}}</span>{{end}}
+<div class="vazio-corpo">
+<p class="vazio-titulo">{{.Titulo}}</p>
+{{with .Texto}}<p class="vazio-texto">{{.}}</p>{{end}}
+</div>
+{{with .Acao}}{{template "botao" .}}{{end}}
+</div>{{end}}

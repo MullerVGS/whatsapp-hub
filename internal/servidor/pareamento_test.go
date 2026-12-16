@@ -160,7 +160,7 @@ func TestPedirPareamentoDevolveCodigoEQREPainelVaiAConectado(t *testing.T) {
 		t.Fatal("o texto do QR não deveria aparecer no HTML, só o desenho")
 	}
 	// A página inteira, recarregada, mostra o mesmo pareamento.
-	if _, pagina := h.req(t, "GET", "/", "a@x.com", nil, nil); !strings.Contains(pagina, sessoes.CodigoFalso) || !strings.Contains(pagina, "/estatico/htmx.min.js") {
+	if _, pagina := h.req(t, "GET", "/", "a@x.com", nil, nil); !strings.Contains(pagina, sessoes.CodigoFalso) || !strings.Contains(pagina, "/estaticos/htmx.min.js") {
 		t.Fatalf("página sem o código ou sem o htmx:\n%s", pagina)
 	}
 
@@ -168,8 +168,12 @@ func TestPedirPareamentoDevolveCodigoEQREPainelVaiAConectado(t *testing.T) {
 		t.Fatal(err)
 	}
 	corpo = h.esperarEstado(t, "a@x.com", "conectado")
-	if strings.Contains(corpo, sessoes.CodigoFalso) || !strings.Contains(corpo, `action="/desparear"`) {
-		t.Fatalf("conectado deveria trocar o código pelo botão de desparear:\n%s", corpo)
+	if strings.Contains(corpo, sessoes.CodigoFalso) {
+		t.Fatalf("conectado deveria tirar o código:\n%s", corpo)
+	}
+	// O botão de desparear mora no cartão Sessão de Ajustes.
+	if _, ajustes := h.req(t, "GET", "/ajustes", "a@x.com", nil, nil); !strings.Contains(ajustes, `action="/desparear"`) {
+		t.Fatalf("conectado deveria oferecer desparear em Ajustes:\n%s", ajustes)
 	}
 	if _, err := os.Stat(filepath.Join(h.dataDir, "contas", h.contaID(t, "a@x.com"), sessoes.ArquivoSessao)); err != nil {
 		t.Fatalf("sessão não ficou na pasta da conta: %v", err)
@@ -319,7 +323,7 @@ func TestRotasDoPareamentoExigemLogin(t *testing.T) {
 	if st, _ := h.req(t, "POST", "/desparear", "", nil, nil); st != http.StatusUnauthorized {
 		t.Fatalf("/desparear sem login = %d", st)
 	}
-	if st, js := h.req(t, "GET", "/estatico/htmx.min.js", "", nil, nil); st != http.StatusOK || !strings.Contains(js, "htmx") {
+	if st, js := h.req(t, "GET", "/estaticos/htmx.min.js", "", nil, nil); st != http.StatusOK || !strings.Contains(js, "htmx") {
 		t.Fatalf("htmx embutido = %d", st)
 	}
 }
