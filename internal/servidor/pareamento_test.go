@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -25,6 +27,8 @@ type hub struct {
 	store   *contas.Store
 	falsos  *sessoes.Falsos
 	gerente *sessoes.Gerente
+	bancos  *mensagens.Bancos
+	ing     *ingestao.Ingestor
 	parado  bool
 }
 
@@ -38,12 +42,15 @@ func subirHub(t *testing.T, dataDir string) *hub {
 	g := sessoes.NovoGerente(store, falsos.Fabrica(), nil)
 	g.BackoffMin, g.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
+	bancos := mensagens.NovosBancos(store.Pasta)
+	ing := ingestao.Novo(bancos, nil)
+	ing.Ligar(g)
 	if err := g.Iniciar(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	h := &hub{
-		srv:     httptest.NewServer(servidor.Novo(servidor.Opcoes{Contas: store, Gerente: g})),
-		dataDir: dataDir, store: store, falsos: falsos, gerente: g,
+		srv:     httptest.NewServer(servidor.Novo(servidor.Opcoes{Contas: store, Gerente: g, Mensagens: bancos})),
+		dataDir: dataDir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing,
 	}
 	t.Cleanup(h.parar)
 	return h
@@ -56,6 +63,8 @@ func (h *hub) parar() {
 	h.parado = true
 	h.srv.Close()
 	h.gerente.Parar()
+	h.ing.Parar()
+	h.bancos.Fechar()
 	h.store.Fechar()
 }
 

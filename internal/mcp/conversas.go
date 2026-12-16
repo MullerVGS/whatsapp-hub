@@ -79,22 +79,7 @@ func listChats(ctx context.Context, c *Chamada, in argsListChats) (*sdk.CallTool
 	}
 	b.WriteString("\n")
 	for _, ch := range chats {
-		tipo := "individual"
-		if ch.Grupo {
-			tipo = "grupo"
-		}
-		if ch.Arquivada {
-			tipo += ", arquivada"
-		}
-		fmt.Fprintf(&b, "- %s (%s) · chat_jid=%s", ch.Nome, tipo, ch.JID)
-		switch {
-		case ch.UltimaEm.IsZero():
-			b.WriteString(" · sem mensagens")
-		case in.IncludeLastMessage && ch.Previa != "":
-			fmt.Fprintf(&b, " · última %s: %s", mensagens.Hora(ch.UltimaEm, time.Time{}), cortarPrevia(ch.Previa))
-		default:
-			fmt.Fprintf(&b, " · última %s", mensagens.Hora(ch.UltimaEm, time.Time{}))
-		}
+		b.WriteString(linhaChat(ch, in.IncludeLastMessage, true))
 		b.WriteString("\n")
 	}
 	if len(chats) == limite {
@@ -221,12 +206,7 @@ func remetente(s string) string {
 	if s == "" || strings.Contains(s, "@") {
 		return s
 	}
-	d := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, s)
+	d := digitos(s)
 	if d == "" {
 		return s
 	}

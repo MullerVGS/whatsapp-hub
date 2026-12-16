@@ -69,15 +69,20 @@ func carregarTelas() map[string]*template.Template {
 
 // renderizar escreve a tela (modelos/telas/<tela>.html) dentro do layout.
 func (p *Painel) renderizar(w http.ResponseWriter, tela string, pg Pagina) {
-	p.escrever(w, tela, "base", pg)
+	p.escrever(w, http.StatusOK, tela, "base", pg)
+}
+
+// renderizarStatus é renderizar com outro status HTTP (404 de conversa que a conta não tem).
+func (p *Painel) renderizarStatus(w http.ResponseWriter, status int, tela string, pg Pagina) {
+	p.escrever(w, status, tela, "base", pg)
 }
 
 // fragmento escreve só um bloco nomeado de uma tela, para respostas do htmx.
 func (p *Painel) fragmento(w http.ResponseWriter, tela, bloco string, dados any) {
-	p.escrever(w, tela, bloco, dados)
+	p.escrever(w, http.StatusOK, tela, bloco, dados)
 }
 
-func (p *Painel) escrever(w http.ResponseWriter, tela, bloco string, dados any) {
+func (p *Painel) escrever(w http.ResponseWriter, status int, tela, bloco string, dados any) {
 	t, ok := telas[tela]
 	if !ok {
 		p.Log.Error("tela inexistente", "tela", tela)
@@ -92,6 +97,7 @@ func (p *Painel) escrever(w http.ResponseWriter, tela, bloco string, dados any) 
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
 }
 

@@ -78,15 +78,6 @@ func (p *Painel) vistaAcoes(ctx context.Context, contaID string, soEscritas bool
 	return v
 }
 
-// horaCurta: "11:07" hoje, "15/12" antes (horário de Brasília).
-func horaCurta(t, agora time.Time) string {
-	t = t.In(mensagens.Brasilia)
-	if t.Year() == agora.Year() && t.YearDay() == agora.YearDay() {
-		return t.Format("15:04")
-	}
-	return t.Format("02/01")
-}
-
 // AcoesAgentes devolve só o bloco "O que fizeram", para a pílula de filtro (htmx).
 func (p *Painel) AcoesAgentes(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)

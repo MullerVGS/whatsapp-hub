@@ -1,0 +1,42 @@
+{{define "conteudo"}}{{with .Dados}}
+{{if .NaoEncontrada}}
+{{template "cabecalho-secao" (dict "Titulo" "Mensagens")}}
+<section class="cartao">
+{{template "vazio" (dict "Icone" "mensagens" "Titulo" "Conversa não encontrada" "Texto" "Esta conversa não existe nesta conta." "Acao" (dict "Texto" "Ver conversas" "Tipo" "secundario" "Href" "/mensagens"))}}
+</section>
+{{else}}
+<header class="conversa-topo">
+<a class="conversa-botao" href="/mensagens" aria-label="Voltar para Mensagens">{{template "icone" "voltar"}}</a>
+<div class="conversa-titulo">
+<h1>{{.Nome}}</h1>
+<span>{{.Apoio}}</span>
+</div>
+<a class="conversa-botao" href="{{.BuscaHref}}" aria-label="Buscar nesta conversa">{{template "icone" "busca"}}</a>
+</header>
+
+{{with .AntigasHref}}<a class="conversa-paginar" href="{{.}}">Mensagens anteriores</a>{{end}}
+{{if .Itens}}
+<ol class="conversa" aria-label="Mensagens">
+{{range .Itens}}{{if .Dia}}<li class="conversa-dia"><span>{{.Dia}}</span></li>
+{{else}}{{with .Msg}}<li class="msg {{if .DeMim}}msg-eu{{else}}msg-outro{{end}}{{if .ViaAPI}} msg-agente{{end}}">
+<details id="m-{{.ID}}" class="msg-detalhes"{{if .Destaque}} open data-destaque{{end}}>
+<summary class="msg-bolha">
+{{if .ViaAPI}}<span class="msg-rotulo">enviado por agente</span>{{end}}
+{{with .Autor}}<span class="msg-autor">{{.}}</span>{{end}}
+<span class="msg-texto">{{.Corpo}}</span>
+<span class="msg-hora">{{.Hora}}{{if .DeMim}}<span class="oculto-visual">, enviada por você</span>{{end}}</span>
+</summary>
+<div class="msg-id">
+<code>{{.ID}}</code>
+{{template "botao-copiar" (dict "Valor" .ID "Rotulo" "ID da mensagem")}}
+</div>
+</details>
+</li>
+{{end}}{{end}}{{end}}</ol>
+{{else}}
+{{template "vazio" (dict "Icone" "mensagens" "Titulo" "Ainda não há mensagens guardadas nesta conversa" "Texto" "Ela aparece na lista porque o WhatsApp a informou, mas nenhuma mensagem dela chegou ao serviço." "Compacto" true)}}
+{{end}}
+{{with .RecentesHref}}<a class="conversa-paginar" href="{{.}}">Mensagens mais recentes</a>{{end}}
+<p id="fim" class="conversa-rodape">Só leitura. Toque numa mensagem para copiar o ID.</p>
+{{end}}
+{{end}}{{end}}

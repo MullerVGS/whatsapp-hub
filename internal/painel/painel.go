@@ -31,7 +31,8 @@ const CabecalhoEmail = "Remote-Email"
 type Painel struct {
 	Contas  *contas.Store
 	Sessoes *sessoes.Gerente
-	// Bancos são os mensagens.db das contas (log de ações em Agentes); nil mostra vazio.
+	// Bancos dá o mensagens.db de cada conta (bloco Mensagens e log de ações
+	// em Agentes); nil mostra vazio.
 	Bancos *mensagens.Bancos
 	// OAuth dá o nome dos conectores no log de ações; nil mostra "Agente".
 	OAuth *oauth.Servico
@@ -43,6 +44,7 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.Handle("GET /estaticos/", Estaticos())
 	mux.HandleFunc("GET /{$}", p.Inicio)
 	mux.HandleFunc("GET /mensagens", p.Mensagens)
+	mux.HandleFunc("GET /mensagens/conversa", p.Conversa)
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
@@ -150,15 +152,6 @@ func (p *Painel) Inicio(w http.ResponseWriter, r *http.Request) {
 
 func (p *Painel) paginaInicio(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
 	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c, Dados: dadosInicio{Sessao: v, URLMCP: urlMCP(r)}})
-}
-
-// Mensagens lista as conversas (vazia até haver consulta no painel).
-func (p *Painel) Mensagens(w http.ResponseWriter, r *http.Request) {
-	c, ok := p.conta(w, r)
-	if !ok {
-		return
-	}
-	p.renderizar(w, "mensagens", Pagina{Titulo: "Mensagens", Secao: SecaoMensagens, Conta: c})
 }
 
 // Agentes mostra como conectar um agente, quem tem acesso e o que fizeram.
