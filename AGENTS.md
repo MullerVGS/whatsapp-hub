@@ -36,6 +36,10 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 4. Valor visual novo vira token em `tokens.css`: `TestEstiloSemLiterais` recusa cor literal em templates, CSS e JS, e tamanho de fonte literal no CSS. Estados vazios dizem que não há dados; nada de exemplo falso.
 5. Para conferir parciais no navegador: `PAINEL_CATALOGO=/tmp/catalogo.html go test ./internal/painel -run TestParciais` grava uma página com todos.
 
+## Arquivos
+
+`internal/arquivos` guarda a mídia por conta (`<pasta da conta>/midia/<chat>/<id>_<nome>` e `uploads/<hex>/<nome>`, guardados 6 h com cota de 8 GB) e serve `/arquivos/d/<token>` (GET/HEAD/Range, `octet-stream` + `attachment` + CSP sandbox) e `/arquivos/u/<token>` (PUT/POST cru, uso único). Token de 256 bits só em memória, 30 min; o log leva só uma marca (hash curto). As tools ficam em `internal/mcp/arquivos.go` (`get_media`, `send_file`, `create_upload_url`). Nos testes, `subirCom` ajusta limites, relógio e a rede (`redeTeste`: DNS e endereços "públicos") do pacote; o falso tem uma CDN simulada (`PublicarMidia`, `Baixadas`, `EnvioFalso.Midia`).
+
 ## Regras
 
 - **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`, ou `NovosFalsos` + `sessoes.NovoGerente` para comandar o falso: concluir pareamento, queda, pânico, reinício); verifique o que as rotas devolvem, não o detalhe interno.

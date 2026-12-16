@@ -22,6 +22,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -67,11 +68,17 @@ type ambiente struct {
 	http   *http.Client
 	falsos *sessoes.Falsos
 	ger    *sessoes.Gerente
+	// relogio e rede comandam o pacote arquivos (links e send_file por URL).
+	relogio *relogio
+	rede    *redeTeste
 }
 
 // subir liga o serviço como em produção (servidor.Novo com OAuth e
 // mensagens), num diretório temporário.
-func subir(t *testing.T) *ambiente {
+func subir(t *testing.T) *ambiente { return subirCom(t, nil) }
+
+// subirCom é subir com os limites do pacote arquivos ajustados por ajustar.
+func subirCom(t *testing.T, ajustar func(*arquivos.Opcoes)) *ambiente {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := contas.Abrir(dir)
@@ -97,8 +104,15 @@ func subir(t *testing.T) *ambiente {
 	a.ger.BackoffMin, a.ger.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	a.ger.EsperaConexao, a.ger.VerificarACada = time.Second, 20*time.Millisecond
 	t.Cleanup(a.ger.Parar)
+	a.relogio, a.rede = &relogio{}, &redeTeste{}
+	oa := arquivos.Opcoes{Pasta: store.Pasta, Log: log, Agora: a.relogio.agora,
+		IPPermitido: a.rede.permitido, Resolver: a.rede.resolver}
+	if ajustar != nil {
+		ajustar(&oa)
+	}
 	a.srv.Config.Handler = servidor.Novo(servidor.Opcoes{
 		Contas: store, Gerente: a.ger, Log: log, OAuth: a.auth, Mensagens: a.bancos, Versao: "teste",
+		Arquivos: arquivos.Novo(oa),
 	})
 	a.http = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return a

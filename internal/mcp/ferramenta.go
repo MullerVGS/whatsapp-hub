@@ -25,6 +25,8 @@ type Chamada struct {
 	// Chat é o chat sobre o qual a tool agiu, para o log de ações; a tool
 	// preenche quando houver um.
 	Chat string
+	// Base é o endereço público por onde o pedido chegou, para os links.
+	Base string
 }
 
 // Ferramenta descreve uma tool. In é a struct dos argumentos: o esquema sai
@@ -99,7 +101,7 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 		s.o.Log.Error("mcp: abrir mensagens.db", "conta", a.Conta.ID, "erro", err)
 		return nil, errors.New("erro interno ao abrir as conversas da conta")
 	}
-	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b}
+	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b, Base: baseDe(req)}
 	defer func() {
 		if p := recover(); p != nil {
 			s.o.Log.Error("mcp: pânico na tool", "tool", nome, "conta", a.Conta.ID, "panico", fmt.Sprint(p))

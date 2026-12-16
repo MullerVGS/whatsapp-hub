@@ -160,6 +160,10 @@ func (s *Servico) base(r *http.Request) string {
 	return s.bases[0].String()
 }
 
+// Base é o endereço público por onde o pedido chegou (principal ou apelido),
+// para montar links absolutos como os de /arquivos.
+func (s *Servico) Base(r *http.Request) string { return s.base(r) }
+
 // callbackAceito diz se o redirect URI está na lista (com prefixo para `*`).
 func (s *Servico) callbackAceito(uri string) bool {
 	for _, a := range s.callbacks {
