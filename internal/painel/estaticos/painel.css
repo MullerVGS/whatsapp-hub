@@ -167,6 +167,7 @@ svg { flex: none; }
 .cartao-lista { padding: 0; gap: 0; }
 .cartao-lista > .cartao-topo { padding: var(--esp-4) var(--esp-cartao) 10px; display: flex; flex-direction: column; gap: var(--esp-1); }
 .cartao-lista > .cartao-rodape { padding: var(--esp-3) var(--esp-cartao) var(--esp-4); border-top: 1px solid var(--divisor); }
+.cartao-lista > .cartao-busca { padding: var(--esp-3) var(--esp-cartao); border-top: 1px solid var(--divisor); }
 .cartao > .botao:not(.botao-largo) { align-self: flex-start; }
 .cartao-acoes { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 
@@ -328,6 +329,8 @@ a.linha:hover { color: var(--texto); background: var(--superficie-2); }
 .toggle-entrada:checked + .toggle-trilho::after { transform: translateX(18px); background: var(--fundo); }
 .toggle-entrada:focus-visible + .toggle-trilho { outline: 2px solid var(--acento); outline-offset: 2px; }
 .toggle-entrada:disabled + .toggle-trilho { opacity: .5; }
+.lista-confirmacao { display: flex; flex-direction: column; }
+.confirmacao-salvar { margin: 0 var(--esp-cartao) var(--esp-2); }
 
 /* Pílula de filtro: 36 px de desenho, 44 px de alvo */
 .pilulas { display: flex; gap: var(--esp-2); overflow-x: auto; padding: var(--esp-1) 0; }

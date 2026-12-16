@@ -48,6 +48,8 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
+	mux.HandleFunc("GET /ajustes/confirmacao", p.OutrosConfirmacao)
+	mux.HandleFunc("POST /ajustes/confirmacao", p.MarcarConfirmacao)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
 	mux.HandleFunc("POST /desparear", p.Desparear)
@@ -133,7 +135,10 @@ type dadosInicio struct {
 	URLMCP string
 }
 
-type dadosAjustes struct{ Sessao vistaSessao }
+type dadosAjustes struct {
+	Sessao      vistaSessao
+	Confirmacao vistaConfirmacao
+}
 
 type dadosAgentes struct {
 	URLMCP string
@@ -171,11 +176,13 @@ func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.paginaAjustes(w, c, p.vista(c.ID))
+	p.paginaAjustes(w, r, c, p.vista(c.ID))
 }
 
-func (p *Painel) paginaAjustes(w http.ResponseWriter, c contas.Conta, v vistaSessao) {
-	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{Sessao: v}})
+func (p *Painel) paginaAjustes(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
+	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{
+		Sessao: v, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")),
+	}})
 }
 
 // Sessao devolve o bloco da sessão, consultado pelo polling do htmx. Com a
@@ -241,7 +248,7 @@ func (p *Painel) Desparear(w http.ResponseWriter, r *http.Request) {
 	case htmx(r):
 		p.fragmento(w, "inicio", "sessao", v)
 	default:
-		p.paginaAjustes(w, c, v)
+		p.paginaAjustes(w, r, c, v)
 	}
 }
 

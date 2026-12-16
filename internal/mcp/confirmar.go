@@ -1,0 +1,225 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.mau.fi/whatsmeow/types"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/confirmacao"
+	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
+)
+
+// read_and_confirm: porta do ler_e_confirmar do fork. Devolve as mensagens
+// novas de um chat que o dono marcou no painel (pacote confirmacao) e reage
+// ✅ a cada uma, na mesma chamada.
+//
+// A posição é por conta+chat, guardada no log de eventos sob
+// "read_and_confirm|<chat>", e só avança sobre o que recebeu a reação: a
+// primeira mensagem que falhar segura a posição, e ela e as seguintes voltam
+// na próxima chamada (reagir ✅ de novo é idempotente). O que os agentes
+// enviaram pelo hub (via_api) fica de fora. A ordem é a de chegada ao log,
+// então uma mensagem entregue atrasada, com horário antigo, não se perde.
+//
+// A anotação é de leitura (readOnlyHint=true) por decisão do dono no PRD: o
+// servidor só reage nos chats marcados por ele. No log de ações ela continua
+// sendo escrita (acoes.Escrita), porque reage.
+
+const (
+	reacaoConfirmar = "✅"
+	// loteConfirmar é o máximo de mensagens numa chamada; o resto fica para a próxima.
+	loteConfirmar = 50
+	// janelaConfirmar é o que a primeira chamada de um chat devolve.
+	janelaConfirmar = 24 * time.Hour
+)
+
+// Textos de resposta, iguais aos do fork.
+const (
+	txtNaoLiberado = "Este chat não está liberado para confirmação automática."
+	txtNenhuma     = "Nenhuma mensagem nova."
+)
+
+func registrarConfirmar(s *Servico, srv *sdk.Server) {
+	adicionar(s, srv, Ferramenta[argsConfirmar]{
+		Nome: acoes.LeituraQueReage,
+		Descricao: "Read the new messages of a chat the owner enabled for auto-confirmation and react ✅ to each one " +
+			"on WhatsApp, in one call: whatever it returns is already marked with ✅. Chats the owner did not enable in " +
+			"the panel are refused without reacting. \"New\" means since the last call for that chat (position kept by " +
+			"the server; the first call looks back 24 hours); messages whose reaction failed come back next call. " +
+			"Messages sent by agents are left out. Up to 50 per call. since re-reads without moving the position back.",
+		// Decisão do dono (PRD): leitura, porque só age nos chats que ele marcou.
+		Anotacoes: &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: verdade(false), IdempotentHint: true, OpenWorldHint: verdade(false)},
+		Rodar:     s.readAndConfirm,
+	})
+}
+
+type argsConfirmar struct {
+	ChatJID string `json:"chat_jid" jsonschema:"JID of the enabled chat, e.g. 120363000000000001@g.us"`
+	Since   string `json:"since,omitempty" jsonschema:"Re-read (and re-confirm) from this time, ISO-8601 (without an offset it is Brasília time); the saved position does not move backwards"`
+}
+
+// trava devolve o mutex da conta+chat: duas chamadas simultâneas no mesmo
+// chat não reagem e respondem em dobro.
+func (s *Servico) trava(conta, chat string) *sync.Mutex {
+	m, _ := s.travas.LoadOrStore(conta+"|"+chat, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
+
+func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirmar) (*sdk.CallToolResult, error) {
+	chat := strings.TrimSpace(in.ChatJID)
+	c.Chat = chat
+	if chat == "" {
+		return nil, errors.New("chat_jid é obrigatório")
+	}
+	desde, err := instante(in.Since)
+	if err != nil {
+		return nil, errors.New("since inválido: use ISO-8601, como 2026-12-15T18:30:00-03:00")
+	}
+	liberado, err := confirmacao.Liberado(ctx, c.Banco, chat)
+	if err != nil {
+		s.o.Log.Error("mcp: ler chats de confirmação", "conta", c.Conta.ID, "erro", err)
+		return nil, errors.New("erro ao conferir se o chat está liberado")
+	}
+	if !liberado {
+		// Recusa antes de ler ou reagir; vai como erro para o log de ações.
+		return nil, errors.New(txtNaoLiberado)
+	}
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return nil, errChatInvalido
+	}
+
+	conta := c.Conta.ID
+	tr := s.trava(conta, chat)
+	tr.Lock()
+	defer tr.Unlock()
+
+	log := s.o.Eventos
+	chave := "read_and_confirm|" + chat
+	pos, temPos, err := log.Posicao(ctx, conta, chave)
+	if err != nil {
+		return nil, errors.New("erro ao ler a posição guardada")
+	}
+	relendo := !desde.IsZero()
+	f := registro.Filtro{
+		Chats: []string{chat}, Tipos: []eventos.Tipo{eventos.TipoMensagem}, SemViaAPI: true, Limite: loteConfirmar + 1,
+	}
+	var depois int64
+	switch {
+	case relendo:
+		f.Desde = desde
+	case temPos:
+		depois = pos.Cursor
+	default:
+		f.Desde = time.Now().Add(-janelaConfirmar)
+	}
+	// O teto fixa o que esta chamada viu: o que chegar durante a leitura fica
+	// para a próxima.
+	ultimo, err := log.Ultimo(ctx, conta)
+	if err != nil {
+		return nil, errors.New("erro ao ler o log de eventos")
+	}
+	f.Ate = ultimo
+	evs, err := log.Depois(ctx, conta, depois, f)
+	if err != nil {
+		return nil, errors.New("erro ao ler o log de eventos")
+	}
+	mais := len(evs) > loteConfirmar
+	if mais {
+		evs = evs[:loteConfirmar]
+	}
+
+	// nova é até onde a posição pode ir: o cursor da última mensagem com ✅
+	// antes da primeira falha. Sem posição, começa logo antes do primeiro
+	// evento lido (ou no último do log, se não há nada), para a janela de
+	// 24 h não se repetir.
+	var nova int64
+	switch {
+	case relendo:
+	case temPos:
+		nova = depois
+	case len(evs) > 0:
+		nova = evs[0].Cabecalho().Cursor - 1
+	default:
+		nova = ultimo
+	}
+	avancando := true
+	var linhas []string
+	falhas, motivo := 0, ""
+	agora := time.Now()
+	for _, ev := range evs {
+		cursor := ev.Cabecalho().Cursor
+		e, ok := ev.(*eventos.Mensagem)
+		if !ok {
+			continue
+		}
+		m, err := c.Banco.Mensagem(ctx, chat, e.MessageID)
+		if errors.Is(err, mensagens.ErrNaoEncontrado) || (err == nil && m.ViaAPI) {
+			// Apagada depois de chegar, ou enviada por um agente: nada a confirmar.
+			if avancando {
+				nova = cursor
+			}
+			continue
+		}
+		if err != nil {
+			return nil, errors.New("erro ao ler as mensagens")
+		}
+		var errReacao error
+		if motivo == "" {
+			errReacao = s.reagir(ctx, c, m, jid, reacaoConfirmar)
+		} else {
+			// Sem conexão, as outras falhariam igual: nem tenta.
+			errReacao = errDesconectada
+		}
+		marca := ""
+		if errReacao == nil {
+			if avancando {
+				nova = cursor
+			}
+		} else {
+			avancando = false
+			falhas++
+			marca = " (sem " + reacaoConfirmar + ")"
+			if errors.Is(errReacao, errDesconectada) {
+				motivo = "a conta não está conectada ao WhatsApp agora"
+			}
+		}
+		linhas = append(linhas, mensagens.Linha(m, mensagens.Formato{Agora: agora})+marca)
+	}
+
+	if !relendo && avancando && !mais {
+		// Tudo confirmado: o que veio depois no log (outros chats, via_api)
+		// não precisa ser relido.
+		nova = max(nova, ultimo)
+	}
+	if !relendo || nova > 0 {
+		// GuardarPosicao nunca volta o cursor: since não desfaz a posição.
+		if err := log.GuardarPosicao(context.WithoutCancel(ctx), conta, chave, nova); err != nil {
+			s.o.Log.Error("mcp: guardar posição", "conta", conta, "erro", err)
+			return nil, errors.New("erro ao guardar a posição")
+		}
+	}
+
+	if len(linhas) == 0 {
+		return Texto(txtNenhuma), nil
+	}
+	cabeca := fmt.Sprintf("%d nova(s), %s em %d", len(linhas), reacaoConfirmar, len(linhas)-falhas)
+	if falhas > 0 {
+		cabeca += fmt.Sprintf("; %d sem reação, voltam na próxima chamada", falhas)
+		if motivo != "" {
+			cabeca += " (" + motivo + ")"
+		}
+	}
+	if mais {
+		cabeca += "; há mais, chame de novo"
+	}
+	return Texto(cabeca + ":\n" + strings.Join(linhas, "\n")), nil
+}

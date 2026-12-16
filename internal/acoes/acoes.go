@@ -83,12 +83,18 @@ func Registrar(ctx context.Context, b *mensagens.Banco, a Acao) error {
 	return err
 }
 
+// LeituraQueReage é a única escrita anunciada como leitura: read_and_confirm
+// reage ✅, então entra em Escrita (log de ações, filtro do painel), mas leva
+// readOnlyHint=true por decisão do dono no PRD, porque o servidor só a
+// executa nos chats que ele marcou no painel. O teste de anotações do MCP
+// exige que toda escrita tenha readOnlyHint=false, salvo esta.
+const LeituraQueReage = "read_and_confirm"
+
 // escritas são as tools que mudam algo no WhatsApp: enviam, reagem, editam
-// ou apagam. read_and_confirm entra porque reage, embora seja anunciada como
-// leitura (decisão do PRD). Tool nova com readOnlyHint=false entra aqui (o
-// teste do MCP confere).
+// ou apagam. Tool nova com readOnlyHint=false entra aqui (o teste do MCP
+// confere, nos dois sentidos).
 var escritas = []string{
-	"send_message", "send_file", "react_to_message", "edit_message", "delete_message", "read_and_confirm",
+	"send_message", "send_file", "react_to_message", "edit_message", "delete_message", LeituraQueReage,
 }
 
 // Escrita diz se a tool muda algo no WhatsApp (filtro "Escritas" do painel).

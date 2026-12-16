@@ -9,17 +9,34 @@
 </dl>
 </section>
 
-<section class="cartao cartao-lista" aria-labelledby="confirmacao">
+{{with .Dados.Confirmacao}}<section class="cartao cartao-lista" aria-labelledby="confirmacao" id="bloco-confirmacao">
 <div class="cartao-topo">
 {{template "titulo-cartao" (dict "Titulo" "Confirmação automática" "Id" "confirmacao")}}
 <p class="texto-apoio">Nestas conversas o agente lê as novas e marca com ✓ sem pedir.</p>
 </div>
+{{if .SemConversas}}
 {{template "vazio" (dict
   "Compacto" true
   "Icone" "check"
-  "Titulo" "Nenhuma conversa marcada"
-  "Texto" "A escolha das conversas chega junto com a confirmação automática.")}}
-</section>
+  "Titulo" "Ainda não há conversas"
+  "Texto" "As conversas aparecem aqui depois que você parear um número e o histórico chegar.")}}
+{{else}}
+{{with .Marcados}}<div class="lista-confirmacao" role="group" aria-label="Conversas marcadas">
+{{range .}}{{template "confirmacao-item" .}}
+{{end}}</div>{{end}}
+<form class="cartao-busca" role="search" method="get" action="/ajustes#confirmacao">
+<div class="busca">
+<label class="oculto-visual" for="busca-confirmacao">Buscar conversa pelo nome</label>
+<span class="busca-icone">{{template "icone" "busca"}}</span>
+<input id="busca-confirmacao" class="campo-entrada busca-entrada" type="search" name="q" value="{{.Busca}}" autocomplete="off" enterkeyhint="search"
+  placeholder="Buscar conversa pelo nome"
+  hx-get="/ajustes/confirmacao" hx-trigger="input changed delay:300ms, search" hx-target="#confirmacao-outros" hx-swap="outerHTML">
+</div>
+<button class="oculto-visual" type="submit">Buscar</button>
+</form>
+{{template "confirmacao-outros" .}}
+{{end}}
+</section>{{end}}
 
 <section class="cartao cartao-lista" aria-labelledby="tokens">
 <div class="cartao-topo">
@@ -35,3 +52,16 @@
 
 {{template "sessao-ajustes" .Dados.Sessao}}
 {{end}}
+
+{{/* confirmacao-outros: conversas não marcadas (recentes ou da busca), trocadas pela busca do htmx (GET /ajustes/confirmacao?q=). Recebe painel.vistaConfirmacao. */}}
+{{define "confirmacao-outros"}}<div id="confirmacao-outros" class="lista-confirmacao" role="group" aria-label="{{if .Busca}}Resultado da busca{{else}}Conversas recentes{{end}}" aria-live="polite">
+{{range .Outros}}{{template "confirmacao-item" .}}
+{{else}}{{if .Busca}}{{template "vazio" (dict "Compacto" true "Icone" "busca" "Titulo" (printf "Nada encontrado para “%s”" .Busca) "Texto" "A busca procura no nome da conversa e no número, sem diferenciar maiúsculas.")}}{{end}}
+{{end}}</div>{{end}}
+
+{{/* confirmacao-item: um chat com o toggle; o htmx troca a linha pela resposta do POST /ajustes/confirmacao. Recebe painel.itemConfirmacao. */}}
+{{define "confirmacao-item"}}<form class="confirmacao-item" method="post" action="/ajustes/confirmacao" hx-post="/ajustes/confirmacao" hx-trigger="change" hx-swap="outerHTML">
+<input type="hidden" name="chat" value="{{.JID}}">
+{{template "toggle" (dict "Id" .Id "Nome" "ligado" "Valor" "1" "Rotulo" .Nome "Apoio" .Erro "Ligado" .Ligado)}}
+<noscript><button class="botao botao-secundario confirmacao-salvar" type="submit">Salvar</button></noscript>
+</form>{{end}}
