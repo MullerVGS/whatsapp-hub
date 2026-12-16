@@ -65,6 +65,8 @@ type ambiente struct {
 	bancos *mensagens.Bancos
 	logs   *logSeguro
 	http   *http.Client
+	falsos *sessoes.Falsos
+	ger    *sessoes.Gerente
 }
 
 // subir liga o serviço como em produção (servidor.Novo com OAuth e
@@ -90,8 +92,13 @@ func subir(t *testing.T) *ambiente {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.auth.Fechar() })
+	a.falsos = sessoes.NovosFalsos()
+	a.ger = sessoes.NovoGerente(store, a.falsos.Fabrica(), log)
+	a.ger.BackoffMin, a.ger.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
+	a.ger.EsperaConexao, a.ger.VerificarACada = time.Second, 20*time.Millisecond
+	t.Cleanup(a.ger.Parar)
 	a.srv.Config.Handler = servidor.Novo(servidor.Opcoes{
-		Contas: store, Sessoes: sessoes.FabricaFalsa(), Log: log, OAuth: a.auth, Mensagens: a.bancos, Versao: "teste",
+		Contas: store, Gerente: a.ger, Log: log, OAuth: a.auth, Mensagens: a.bancos, Versao: "teste",
 	})
 	a.http = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return a

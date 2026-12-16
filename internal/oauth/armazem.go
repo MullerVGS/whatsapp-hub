@@ -206,3 +206,13 @@ func uuid4() string {
 	h := hex.EncodeToString(b)
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
+
+// NomeDoCliente devolve o client_name com que o conector se registrou ("" se
+// não houver ou o cliente não existir). O painel usa no log de ações.
+func (s *Servico) NomeDoCliente(ctx context.Context, id string) string {
+	c, err := s.cliente(ctx, id)
+	if err != nil || c == nil {
+		return ""
+	}
+	return c.ClientName
+}

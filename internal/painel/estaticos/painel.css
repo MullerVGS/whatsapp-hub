@@ -603,3 +603,23 @@ a.linha:hover { color: var(--texto); background: var(--superficie-2); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Log de ações (Agentes › O que fizeram) */
+.cartao-lista > .cartao-topo-filtro { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--esp-3); flex-wrap: wrap; }
+.acao {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--alvo-min);
+  padding: 10px var(--esp-cartao);
+  border-top: 1px solid var(--divisor);
+}
+.acao-hora { font-size: var(--tipo-12); color: var(--apoio); font-variant-numeric: tabular-nums; }
+.acao-corpo { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acao-tool { font-size: var(--tipo-13); color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acao-escrita { color: var(--escrita); }
+.acao-apoio { font-size: var(--tipo-12); color: var(--apoio); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acao-resultado { font-size: var(--tipo-12); font-weight: 500; }
+.acao-ok { color: var(--acento); }
+.acao-erro { color: var(--perigo-texto); }

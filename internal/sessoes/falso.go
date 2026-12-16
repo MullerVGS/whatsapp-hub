@@ -3,9 +3,11 @@ package sessoes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -36,7 +38,27 @@ type Falso struct {
 	lids     map[string]string // usuário LID → usuário telefone
 	contatos map[types.JID]types.ContactInfo
 	grupos   map[types.JID]string
+
+	// Envios recebidos, para o teste conferir.
+	envios     []EnvioFalso
+	reacoes    map[string]string // chat|id → reação atual da conta
+	gruposLID  map[types.JID]bool
+	falharEnv  int
+	numEnviada int
 }
+
+// EnvioFalso é uma ação de envio que o falso recebeu.
+type EnvioFalso struct {
+	// Tipo: texto, reacao, edicao ou apagar.
+	Tipo      string
+	Chat      types.JID
+	Remetente types.JID // só na reação
+	ID        string    // o da mensagem criada (texto) ou o da mensagem alvo
+	Texto     string    // texto enviado ou novo (edição) ou a reação
+}
+
+// ErrEnvioFalso é a falha que FalharEnvios provoca.
+var ErrEnvioFalso = errors.New("falha simulada de envio")
 
 // Falsos guarda os clientes falsos criados, por conta, para o teste comandá-los.
 type Falsos struct {
@@ -80,7 +102,8 @@ func (fs *Falsos) Criados(contaID string) int {
 func FabricaFalsa() Fabrica { return NovosFalsos().Fabrica() }
 
 func novoFalso(pasta string) *Falso {
-	f := &Falso{pasta: pasta, lids: map[string]string{}, contatos: map[types.JID]types.ContactInfo{}, grupos: map[types.JID]string{}}
+	f := &Falso{pasta: pasta, lids: map[string]string{}, contatos: map[types.JID]types.ContactInfo{}, grupos: map[types.JID]string{},
+		reacoes: map[string]string{}, gruposLID: map[types.JID]bool{}}
 	if _, err := os.Stat(f.arquivo()); err == nil {
 		f.estado.Pareado = true
 	}
@@ -320,4 +343,100 @@ func (f *Falso) NomeGrupo(_ context.Context, grupo types.JID) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.grupos[grupo]
+}
+
+func (f *Falso) LIDDoTelefone(_ context.Context, telefone types.JID) (types.JID, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for lid, pn := range f.lids {
+		if pn == telefone.User {
+			return types.NewJID(lid, types.HiddenUserServer), true
+		}
+	}
+	return types.JID{}, false
+}
+
+// registrar guarda o envio, ou falha se FalharEnvios pediu.
+func (f *Falso) registrar(e EnvioFalso) error {
+	if f.falharEnv > 0 {
+		f.falharEnv--
+		return ErrEnvioFalso
+	}
+	if !f.estado.Conectado {
+		return ErrNaoConectado
+	}
+	f.envios = append(f.envios, e)
+	return nil
+}
+
+func (f *Falso) EnviarTexto(_ context.Context, para types.JID, texto string) (Enviada, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := fmt.Sprintf("3EB0FA%010d", f.numEnviada+1)
+	if err := f.registrar(EnvioFalso{Tipo: "texto", Chat: para, ID: id, Texto: texto}); err != nil {
+		return Enviada{}, err
+	}
+	f.numEnviada++
+	return Enviada{ID: id, Em: time.Now()}, nil
+}
+
+func (f *Falso) Reagir(_ context.Context, chat, remetente types.JID, id, reacao string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.registrar(EnvioFalso{Tipo: "reacao", Chat: chat, Remetente: remetente, ID: id, Texto: reacao}); err != nil {
+		return err
+	}
+	chave := chat.String() + "|" + id
+	if reacao == "" {
+		delete(f.reacoes, chave)
+	} else {
+		f.reacoes[chave] = reacao
+	}
+	return nil
+}
+
+func (f *Falso) Editar(_ context.Context, chat types.JID, id, texto string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.registrar(EnvioFalso{Tipo: "edicao", Chat: chat, ID: id, Texto: texto})
+}
+
+func (f *Falso) Apagar(_ context.Context, chat types.JID, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.registrar(EnvioFalso{Tipo: "apagar", Chat: chat, ID: id})
+}
+
+func (f *Falso) GrupoPorLID(_ context.Context, grupo types.JID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gruposLID[grupo], nil
+}
+
+// DefinirGrupoLID faz GrupoPorLID responder que o grupo endereça por LID.
+func (f *Falso) DefinirGrupoLID(grupo types.JID) {
+	f.mu.Lock()
+	f.gruposLID[grupo] = true
+	f.mu.Unlock()
+}
+
+// FalharEnvios faz as próximas n ações de envio falharem com ErrEnvioFalso.
+func (f *Falso) FalharEnvios(n int) {
+	f.mu.Lock()
+	f.falharEnv = n
+	f.mu.Unlock()
+}
+
+// Envios devolve as ações de envio recebidas, na ordem.
+func (f *Falso) Envios() []EnvioFalso {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]EnvioFalso(nil), f.envios...)
+}
+
+// Reacao devolve a reação atual da conta na mensagem ("" se nenhuma).
+func (f *Falso) Reacao(chat types.JID, id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reacoes[chat.String()+"|"+id]
 }

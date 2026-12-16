@@ -517,8 +517,9 @@ func TestLeituraAnotacoesELogDeAcoes(t *testing.T) {
 	for _, tl := range lt.Tools {
 		nomes[tl.Name] = true
 		an := tl.Annotations
-		if an == nil || !an.ReadOnlyHint || an.DestructiveHint == nil || *an.DestructiveHint ||
-			an.OpenWorldHint == nil || *an.OpenWorldHint {
+		// As de escrita têm as anotações conferidas em TestAnotacoesDasAcoes.
+		if !acoes.Escrita(tl.Name) && (an == nil || !an.ReadOnlyHint || an.DestructiveHint == nil || *an.DestructiveHint ||
+			an.OpenWorldHint == nil || *an.OpenWorldHint) {
 			t.Errorf("%s: anotações %+v", tl.Name, an)
 		}
 		if len(tl.Description) == 0 || len(tl.Description) > 600 {

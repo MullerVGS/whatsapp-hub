@@ -8,7 +8,8 @@
 //
 // Tools ficam num arquivo por grupo (conversas.go: list_chats e
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
-// citações). Um grupo novo é um arquivo com uma função
+// citações; acoes.go: send_message, react_to_message, edit_message e
+// delete_message). Um grupo novo é um arquivo com uma função
 // registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
 // cada tool, mais uma linha em grupos.
 package mcp
@@ -23,19 +24,23 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
 // grupos são os arquivos de tools, na ordem em que aparecem em tools/list.
 var grupos = []func(*Servico, *sdk.Server){
 	registrarConversas,
 	registrarLeitura,
+	registrarAcoes,
 }
 
 // Opcoes são as dependências do MCP.
 type Opcoes struct {
 	Mensagens *mensagens.Bancos
 	OAuth     *oauth.Servico
-	Log       *slog.Logger
+	// Sessoes dá o cliente conectado de cada conta às tools que enviam.
+	Sessoes *sessoes.Gerente
+	Log     *slog.Logger
 	// Versao vai no serverInfo.
 	Versao string
 }

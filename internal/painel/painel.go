@@ -20,6 +20,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -30,9 +31,12 @@ const CabecalhoEmail = "Remote-Email"
 type Painel struct {
 	Contas  *contas.Store
 	Sessoes *sessoes.Gerente
-	// Bancos dá o mensagens.db de cada conta (bloco Mensagens).
+	// Bancos dá o mensagens.db de cada conta (bloco Mensagens e log de ações
+	// em Agentes); nil mostra vazio.
 	Bancos *mensagens.Bancos
-	Log    *slog.Logger
+	// OAuth dá o nome dos conectores no log de ações; nil mostra "Agente".
+	OAuth *oauth.Servico
+	Log   *slog.Logger
 }
 
 // Registrar põe as rotas do painel e dos estáticos no mux.
@@ -42,6 +46,7 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /mensagens", p.Mensagens)
 	mux.HandleFunc("GET /mensagens/conversa", p.Conversa)
 	mux.HandleFunc("GET /agentes", p.Agentes)
+	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
@@ -130,7 +135,10 @@ type dadosInicio struct {
 
 type dadosAjustes struct{ Sessao vistaSessao }
 
-type dadosAgentes struct{ URLMCP string }
+type dadosAgentes struct {
+	URLMCP string
+	Acoes  vistaAcoes
+}
 
 // Inicio mostra o estado do número: sem número chama para parear, pareando
 // mostra código e QR, conectado mostra o estado.
@@ -152,7 +160,9 @@ func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.renderizar(w, "agentes", Pagina{Titulo: "Agentes", Secao: SecaoAgentes, Conta: c, Dados: dadosAgentes{URLMCP: urlMCP(r)}})
+	p.renderizar(w, "agentes", Pagina{Titulo: "Agentes", Secao: SecaoAgentes, Conta: c, Dados: dadosAgentes{
+		URLMCP: urlMCP(r), Acoes: p.vistaAcoes(r.Context(), c.ID, soEscritas(r)),
+	}})
 }
 
 // Ajustes reúne conta, confirmação automática, tokens de stream e sessão (desparear).

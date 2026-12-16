@@ -246,3 +246,27 @@ func ultimoNomeEnviado(ctx context.Context, tx *sql.Tx, chatJID string) string {
 		ORDER BY timestamp DESC LIMIT 1`, chatJID, chatJID).Scan(&nome)
 	return nome
 }
+
+// AtualizarTexto troca o texto de uma mensagem (edição); ErrNaoEncontrado se não existe.
+func (b *Banco) AtualizarTexto(ctx context.Context, chatJID, id, texto string) error {
+	r, err := b.q.ExecContext(ctx, `UPDATE messages SET content = ? WHERE chat_jid = ? AND id = ?`, texto, chatJID, id)
+	return conferirAfetadas(r, err)
+}
+
+// ApagarMensagem remove a mensagem (apagada para todos); ErrNaoEncontrado se não existe.
+func (b *Banco) ApagarMensagem(ctx context.Context, chatJID, id string) error {
+	r, err := b.q.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid = ? AND id = ?`, chatJID, id)
+	return conferirAfetadas(r, err)
+}
+
+func conferirAfetadas(r sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNaoEncontrado
+	}
+	return nil
+}

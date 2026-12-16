@@ -12,6 +12,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -302,6 +303,55 @@ func (w *clienteWA) NomeGrupo(ctx context.Context, grupo types.JID) string {
 		return ""
 	}
 	return info.Name
+}
+
+// LIDDoTelefone consulta o mapa do container, como TelefoneDoLID.
+func (w *clienteWA) LIDDoTelefone(ctx context.Context, telefone types.JID) (types.JID, bool) {
+	lid, err := w.container.LIDMap.GetLIDForPN(ctx, telefone.ToNonAD())
+	if err != nil || lid.IsEmpty() {
+		return types.JID{}, false
+	}
+	return lid.ToNonAD(), true
+}
+
+func (w *clienteWA) EnviarTexto(ctx context.Context, para types.JID, texto string) (Enviada, error) {
+	resp, err := w.atual().SendMessage(ctx, para, &waE2E.Message{Conversation: proto.String(texto)})
+	if err != nil {
+		return Enviada{}, err
+	}
+	e := Enviada{ID: resp.ID, Em: resp.Timestamp}
+	if e.Em.IsZero() {
+		e.Em = time.Now()
+	}
+	return e, nil
+}
+
+func (w *clienteWA) Reagir(ctx context.Context, chat, remetente types.JID, id, reacao string) error {
+	cli := w.atual()
+	_, err := cli.SendMessage(ctx, chat, cli.BuildReaction(chat, remetente, id, reacao))
+	return err
+}
+
+func (w *clienteWA) Editar(ctx context.Context, chat types.JID, id, texto string) error {
+	cli := w.atual()
+	_, err := cli.SendMessage(ctx, chat, cli.BuildEdit(chat, id, &waE2E.Message{Conversation: proto.String(texto)}))
+	return err
+}
+
+func (w *clienteWA) Apagar(ctx context.Context, chat types.JID, id string) error {
+	cli := w.atual()
+	_, err := cli.SendMessage(ctx, chat, cli.BuildRevoke(chat, types.EmptyJID, id))
+	return err
+}
+
+func (w *clienteWA) GrupoPorLID(ctx context.Context, grupo types.JID) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	info, err := w.atual().GetGroupInfo(ctx, grupo)
+	if err != nil {
+		return false, err
+	}
+	return info != nil && info.AddressingMode == types.AddressingModeLID, nil
 }
 
 func (w *clienteWA) Fechar() {
