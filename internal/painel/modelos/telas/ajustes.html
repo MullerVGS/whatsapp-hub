@@ -21,17 +21,59 @@
   "Texto" "A escolha das conversas chega junto com a confirmação automática.")}}
 </section>
 
-<section class="cartao cartao-lista" aria-labelledby="tokens">
+<div id="tokens-stream">{{template "tokens" .Dados.Tokens}}</div>
+
+{{template "sessao-ajustes" .Dados.Sessao}}
+{{end}}
+
+{{/* tokens: bloco "Tokens de stream", trocado pelo htmx ao criar e revogar (POST /ajustes/tokens e
+   /ajustes/tokens/revogar). Recebe painel.vistaTokens; Novo traz o valor, que só aparece nessa resposta. */}}
+{{define "tokens"}}<section class="cartao cartao-lista" aria-labelledby="tokens">
 <div class="cartao-topo">
 {{template "titulo-cartao" (dict "Titulo" "Tokens de stream" "Id" "tokens")}}
 <p class="texto-apoio">Para o canal do Claude Code ou um script seu receber os eventos das conversas escolhidas.</p>
 </div>
-{{template "vazio" (dict
+{{range .Itens}}<div class="linha token" data-token="{{.ID}}">
+<span class="linha-corpo">
+<span class="linha-titulo">{{.Nome}}</span>
+<span class="linha-apoio token-info">{{.Info}}</span>
+</span>
+<form method="post" action="/ajustes/tokens/revogar" hx-post="/ajustes/tokens/revogar" hx-target="#tokens-stream" hx-confirm="Revogar o token {{.Nome}}? Quem estiver usando é desconectado na hora." hx-disabled-elt="find button">
+<input type="hidden" name="id" value="{{.ID}}">
+{{template "botao" (dict "Texto" "Revogar" "Tipo" "perigo" "Type" "submit")}}<span class="oculto-visual"> {{.Nome}}</span>
+</form>
+</div>
+{{else}}{{if not .Novo}}{{template "vazio" (dict
   "Compacto" true
   "Icone" "chave"
   "Titulo" "Nenhum token criado"
-  "Texto" "Cada token fica preso às conversas que você escolher e pode ser revogado.")}}
-</section>
-
-{{template "sessao-ajustes" .Dados.Sessao}}
-{{end}}
+  "Texto" "Cada token fica preso às conversas que você escolher e pode ser revogado.")}}{{end}}{{end}}
+{{with .Novo}}<div class="token-novo" role="status">
+<p class="token-novo-titulo">Novo token: copie agora, ele não aparece de novo.</p>
+{{template "copiar" (dict "Valor" .Valor "Rotulo" "token de stream")}}
+<p class="texto-apoio">No channel, use <code>HUB_URL={{.URLHub}}</code> e este valor em <code>HUB_STREAM_TOKEN</code>.</p>
+</div>{{end}}
+{{with .Erro}}<div class="token-erro">{{template "aviso" (dict "Tipo" "vermelho" "Titulo" .)}}</div>{{end}}
+{{if .Ligado}}<details class="token-criar"{{if .Erro}} open{{end}}>
+<summary>Novo token</summary>
+{{if .Chats}}<form class="token-form" method="post" action="/ajustes/tokens" hx-post="/ajustes/tokens" hx-target="#tokens-stream" hx-disabled-elt="find button[type=submit]">
+{{template "campo" (dict "Id" "token-nome" "Nome" "nome" "Rotulo" "Nome" "Valor" .Nome "Placeholder" "notebook de casa" "Ajuda" "Para você reconhecer onde ele está ligado." "Obrigatorio" true "Autocomplete" "off")}}
+<fieldset class="escolha">
+<legend class="campo-rotulo">Conversas que ele recebe</legend>
+{{if gt (len .Chats) 8}}<label class="oculto-visual" for="token-filtro">Filtrar conversas</label>
+<input class="campo-entrada" id="token-filtro" type="search" placeholder="Filtrar conversas" autocomplete="off" data-filtrar="#token-chats">{{end}}
+<div class="escolha-lista" id="token-chats">
+{{range .Chats}}<label class="escolha-item" data-nome="{{.Nome}}">
+<input type="checkbox" name="chat" value="{{.JID}}"{{if .Escolhido}} checked{{end}}>
+<span class="escolha-nome">{{.Nome}}</span>{{if .Grupo}}<span class="escolha-tipo">grupo</span>{{end}}
+</label>
+{{end}}</div>
+</fieldset>
+{{template "botao" (dict "Texto" "Criar token" "Tipo" "primario" "Type" "submit" "Largo" true)}}
+</form>{{else}}{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "mensagens"
+  "Titulo" "Nenhuma conversa ainda"
+  "Texto" "O token escolhe conversas do seu WhatsApp. Pareie o número e espere as conversas chegarem.")}}{{end}}
+</details>{{end}}
+</section>{{end}}

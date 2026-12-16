@@ -58,6 +58,20 @@
     });
   });
 
+  // Filtro de lista: input[data-filtrar="#lista"] esconde os itens da lista
+  // cujo data-nome não contém o texto (sem diferenciar caixa e acento).
+  function semAcento(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  document.addEventListener('input', function (ev) {
+    var campo = ev.target.closest('[data-filtrar]');
+    if (!campo) return;
+    var lista = document.querySelector(campo.getAttribute('data-filtrar'));
+    if (!lista) return;
+    var busca = semAcento(campo.value.trim());
+    Array.prototype.forEach.call(lista.querySelectorAll('[data-nome]'), function (item) {
+      item.hidden = busca !== '' && semAcento(item.getAttribute('data-nome')).indexOf(busca) < 0;
+    });
+  });
+
   document.addEventListener('click', function (ev) {
     var botao = ev.target.closest('[data-copiar]');
     if (!botao) return;
