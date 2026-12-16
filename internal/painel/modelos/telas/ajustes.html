@@ -4,7 +4,7 @@
 <section class="cartao" aria-labelledby="sua-conta">
 {{template "titulo-cartao" (dict "Titulo" "Sua conta" "Id" "sua-conta")}}
 <dl class="dados">
-<div class="dado"><dt>E-mail</dt><dd>{{.Conta.Email}}</dd></div>
+<div class="dado dado-largo"><dt>E-mail</dt><dd>{{.Conta.Email}}</dd></div>
 <div class="dado"><dt>Criada em</dt><dd>{{data .Conta.CriadaEm}}</dd></div>
 </dl>
 </section>
@@ -17,8 +17,8 @@
 {{template "vazio" (dict
   "Compacto" true
   "Icone" "check"
-  "Titulo" "Ainda não há conversas"
-  "Texto" "Elas aparecem aqui para escolher depois que o número for pareado.")}}
+  "Titulo" "Nenhuma conversa marcada"
+  "Texto" "A escolha das conversas chega junto com a confirmação automática.")}}
 </section>
 
 <section class="cartao cartao-lista" aria-labelledby="tokens">
@@ -33,9 +33,5 @@
   "Texto" "Cada token fica preso às conversas que você escolher e pode ser revogado.")}}
 </section>
 
-<section class="cartao" aria-labelledby="sessao">
-{{template "titulo-cartao" (dict "Titulo" "Sessão" "Id" "sessao")}}
-{{template "estado" (dict "Tipo" "neutro" "Texto" "Nenhum número pareado")}}
-<div class="cartao-acoes">{{template "botao" (dict "Texto" "Parear número" "Href" "/parear" "Largo" true)}}</div>
-</section>
+{{template "sessao-ajustes" .Dados.Sessao}}
 {{end}}

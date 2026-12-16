@@ -9,10 +9,17 @@
 package painel
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
 // CabecalhoEmail é o cabeçalho que o SSO preenche com o e-mail de quem entrou.
@@ -20,8 +27,9 @@ const CabecalhoEmail = "Remote-Email"
 
 // Painel atende as páginas do dono da conta.
 type Painel struct {
-	Contas *contas.Store
-	Log    *slog.Logger
+	Contas  *contas.Store
+	Sessoes *sessoes.Gerente
+	Log     *slog.Logger
 }
 
 // Registrar põe as rotas do painel e dos estáticos no mux.
@@ -31,6 +39,9 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /mensagens", p.Mensagens)
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
+	mux.HandleFunc("GET /sessao", p.Sessao)
+	mux.HandleFunc("POST /parear", p.Parear)
+	mux.HandleFunc("POST /desparear", p.Desparear)
 }
 
 // conta identifica quem entrou pelo Remote-Email, criando a conta no primeiro
@@ -52,26 +63,92 @@ func (p *Painel) conta(w http.ResponseWriter, r *http.Request) (contas.Conta, bo
 	return c, true
 }
 
-// Inicio mostra o estado da conta. Sem número pareado, chama para parear.
+// mesmaOrigem recusa POST vindo de outro site (o cookie do SSO iria junto).
+func mesmaOrigem(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "Origem recusada.", http.StatusForbidden)
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" && o != "null" {
+		if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+			http.Error(w, "Origem recusada.", http.StatusForbidden)
+			return false
+		}
+	}
+	return true
+}
+
+func htmx(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// vistaSessao é o bloco de estado e pareamento (parcial "sessao").
+type vistaSessao struct {
+	sessoes.Situacao
+	QRSVG template.HTML
+	// Erro é a recusa do formulário (telefone inválido).
+	Erro string
+	// Atualizar diz se o bloco se consulta sozinho (htmx) e a cada quanto.
+	Atualizar bool
+	Intervalo string
+	// Versao resume o que o bloco mostra: o polling manda a que tem e o
+	// servidor responde 204 se nada mudou, sem redesenhar o bloco.
+	Versao string
+}
+
+func (p *Painel) vista(contaID string) vistaSessao {
+	v := vistaSessao{Situacao: p.Sessoes.Situacao(contaID)}
+	if v.Pareando && v.QR != "" {
+		svg, err := qrSVG(v.QR)
+		if err != nil {
+			p.Log.Warn("gerar QR", "conta", contaID, "erro", err)
+		} else {
+			v.QRSVG = svg
+		}
+	}
+	switch {
+	case v.Pareando:
+		v.Atualizar, v.Intervalo = true, "2s"
+	case v.Pareado:
+		v.Atualizar, v.Intervalo = true, "10s"
+	}
+	v.versionar()
+	return v
+}
+
+func (v *vistaSessao) versionar() {
+	h := sha256.Sum256([]byte(fmt.Sprintf("%t|%t|%t|%s|%s|%s|%s", v.Pareado, v.Conectado, v.Pareando, v.Codigo, v.QR, v.Aviso, v.Erro)))
+	v.Versao = hex.EncodeToString(h[:8])
+}
+
+type dadosInicio struct {
+	Sessao vistaSessao
+	URLMCP string
+}
+
+type dadosAjustes struct{ Sessao vistaSessao }
+
+type dadosAgentes struct{ URLMCP string }
+
+// Inicio mostra o estado do número: sem número chama para parear, pareando
+// mostra código e QR, conectado mostra o estado.
 func (p *Painel) Inicio(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c})
+	p.paginaInicio(w, r, c, p.vista(c.ID))
 }
 
-// Mensagens lista as conversas (vazia até haver ingestão).
+func (p *Painel) paginaInicio(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
+	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c, Dados: dadosInicio{Sessao: v, URLMCP: urlMCP(r)}})
+}
+
+// Mensagens lista as conversas (vazia até haver consulta no painel).
 func (p *Painel) Mensagens(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
 	p.renderizar(w, "mensagens", Pagina{Titulo: "Mensagens", Secao: SecaoMensagens, Conta: c})
-}
-
-type dadosAgentes struct {
-	URLMCP string
 }
 
 // Agentes mostra como conectar um agente, quem tem acesso e o que fizeram.
@@ -83,13 +160,84 @@ func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
 	p.renderizar(w, "agentes", Pagina{Titulo: "Agentes", Secao: SecaoAgentes, Conta: c, Dados: dadosAgentes{URLMCP: urlMCP(r)}})
 }
 
-// Ajustes reúne conta, confirmação automática, tokens de stream e sessão.
+// Ajustes reúne conta, confirmação automática, tokens de stream e sessão (desparear).
 func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {
 		return
 	}
-	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c})
+	p.paginaAjustes(w, c, p.vista(c.ID))
+}
+
+func (p *Painel) paginaAjustes(w http.ResponseWriter, c contas.Conta, v vistaSessao) {
+	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{Sessao: v}})
+}
+
+// Sessao devolve o bloco da sessão, consultado pelo polling do htmx. Com a
+// versão que o navegador já mostra e nada mudado, responde 204 (o htmx não troca).
+func (p *Painel) Sessao(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	v := p.vista(c.ID)
+	if versao := r.URL.Query().Get("versao"); versao != "" && versao == v.Versao {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	p.fragmento(w, "inicio", "sessao", v)
+}
+
+// Parear pede o código e o QR para o telefone do formulário.
+func (p *Painel) Parear(w http.ResponseWriter, r *http.Request) {
+	if !mesmaOrigem(w, r) {
+		return
+	}
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	_, err := p.Sessoes.Parear(r.Context(), c.ID, r.FormValue("telefone"))
+	v := p.vista(c.ID)
+	switch {
+	case errors.Is(err, sessoes.ErrTelefoneInvalido):
+		v.Erro = "Número inválido. Use DDI + DDD + número, por exemplo 55 11 91234-5678."
+	case err != nil && !errors.Is(err, sessoes.ErrJaPareado):
+		p.Log.Warn("parear", "conta", c.ID, "erro", err)
+	}
+	v.versionar()
+	if htmx(r) {
+		p.fragmento(w, "inicio", "sessao", v)
+		return
+	}
+	p.paginaInicio(w, r, c, v)
+}
+
+// Desparear encerra a sessão da conta e mantém a pasta com as mensagens. O
+// botão fica em Ajustes, que pede de volta o cartão dele (HX-Target).
+func (p *Painel) Desparear(w http.ResponseWriter, r *http.Request) {
+	if !mesmaOrigem(w, r) {
+		return
+	}
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	err := p.Sessoes.Desparear(r.Context(), c.ID)
+	v := p.vista(c.ID)
+	if err != nil {
+		v.Erro = "Não foi possível desparear. Tente de novo."
+		v.versionar()
+	}
+	switch {
+	case htmx(r) && r.Header.Get("HX-Target") == "sessao-ajustes":
+		p.fragmento(w, "ajustes", "sessao-ajustes", v)
+	case htmx(r):
+		p.fragmento(w, "inicio", "sessao", v)
+	default:
+		p.paginaAjustes(w, c, v)
+	}
 }
 
 // urlMCP é o endereço público do MCP, montado do host por onde o dono chegou.

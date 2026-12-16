@@ -50,6 +50,7 @@
   /* 16 px no campo evita o zoom do iOS ao focar. */
   --tipo-campo: 16px;
   --tipo-estado: 22px;
+  --tipo-tela: 28px;
   --tipo-codigo: 32px;
 
   --raio-cartao: 16px; --raio-campo: 12px; --raio-botao: 10px; --raio-pilula: 999px;

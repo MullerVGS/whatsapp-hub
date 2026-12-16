@@ -17,12 +17,14 @@ Serviço Go único que liga contas de WhatsApp aos agentes por MCP: várias cont
 
 Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framework CSS, sem CDN além das fontes do Google com fallback de sistema).
 
-- `estaticos/`: `tokens.css` (única fonte de cor, tipo, raio e medida), `painel.css` (componentes), `painel.js` (botão de copiar), `htmx.min.js` 2.0.11 do npm (`htmx.org`, licença 0BSD em `htmx.LICENSE`; sha256 conferido em `servidor/painel_test.go`). Servidos em `/estaticos/<arquivo>?v=<hash>`; no template use `{{estatico "painel.css"}}`.
+- `estaticos/`: `tokens.css` (única fonte de cor, tipo, raio e medida), `painel.css` (componentes), `painel.js` (botão de copiar; mantém aberto o `<details>` que o htmx redesenha), `htmx.min.js` 2.0.11 do npm (`htmx.org`, licença 0BSD em `htmx.LICENSE`; sha256 conferido em `servidor/painel_test.go`). Servidos em `/estaticos/<arquivo>?v=<hash>`; no template use `{{estatico "painel.css"}}`.
 - `modelos/base.html`: layout (coluna central de `--largura-max`, barra de baixo). Recebe `painel.Pagina{Titulo, Secao, Conta, Dados}`; `Secao` (`SecaoInicio`, `SecaoMensagens`, `SecaoAgentes`, `SecaoAjustes`) marca a barra, vazia esconde a barra.
-- `modelos/parciais/`: um arquivo por parcial, com as chaves no comentário do topo. Argumentos por `dict`: `{{template "botao" (dict "Texto" "Parear número" "Tipo" "primario" "Href" "/parear")}}`.
-  - `cabecalho-secao` (h1 da tela), `cabecalho-conta`, `titulo-cartao` (h2), `cartao`, `linha`, `botao` (primario/secundario/perigo, `<a>` ou `<button>` com `hx-*`), `campo`, `toggle`, `pilula`, `aviso` (ambar/vermelho), `estado` (ponto ok/aviso/perigo/neutro; `Grande` vira o h1), `copiar` e `botao-copiar` (`data-copiar="<valor>"`; o JS mostra "Copiado"), `vazio` (estado vazio; `Compacto` dentro de lista), `icone` (SVG de traço: inicio, mensagens, agentes, ajustes, busca, alerta, celular, chave, lista, check, seta), `barra`.
+- `modelos/parciais/`: um arquivo por parcial, com as chaves no comentário do topo. Argumentos por `dict`: `{{template "botao" (dict "Texto" "Ver conversas" "Tipo" "primario" "Href" "/mensagens")}}`.
+  - `cabecalho-secao` (h1 da tela), `cabecalho-conta`, `titulo-cartao` (h2), `cartao`, `linha`, `botao` (primario/secundario/perigo, `<a>` ou `<button>` com `hx-*`), `campo`, `toggle`, `pilula`, `aviso` (ambar/vermelho), `estado` (ponto ok/aviso/perigo/neutro; `Grande` vira o h1), `copiar` e `botao-copiar` (`data-copiar="<valor>"`; o JS mostra "Copiado"), `vazio` (estado vazio; `Compacto` dentro de lista), `icone` (SVG de traço: inicio, mensagens, agentes, ajustes, busca, alerta, celular, chave, lista, check, seta), `barra`, `sessao` (bloco do Início: formulário, código + QR, reconectando, conectado; `data-estado` sem-numero/pareando/reconectando/conectado) e `sessao-ajustes` (cartão Sessão com Desparear).
   - Contêineres são classes: `.cartao`, `.cartao-lista` (com `.cartao-topo`/`.cartao-rodape` e linhas de borda a borda), `.cartao-acoes`, `.dados`/`.dado` (pares rótulo/valor em `<dl>`), `.passos`, `.pilulas`, `.campo-linha`, `.texto-apoio`, `.texto-corpo`, `.oculto-visual`.
-- Rotas: `Painel.Registrar(mux)` põe `/`, `/mensagens`, `/agentes`, `/ajustes` e `/estaticos/`. `/parear` é o nome reservado para o pareamento (ticket 03); o Início já aponta para lá.
+- Rotas: `Painel.Registrar(mux)` põe `/`, `/mensagens`, `/agentes`, `/ajustes`, `/estaticos/`, `GET /sessao` (bloco da sessão; com `?versao=` igual à atual responde 204 e o htmx não redesenha), `POST /parear` e `POST /desparear` (com `HX-Target: sessao-ajustes` devolve o cartão de Ajustes; sem htmx, a página inteira). POST confere a origem.
+- O QR vem de `qr.go` (SVG gerado no servidor, branco e preto fixos para o leitor do celular); fica fora do teste de estilo, que só varre `modelos/` e `estaticos/`.
+- A página `/login` do OAuth (`internal/oauth/modelos/login.html`) ainda tem CSS próprio com os mesmos tokens; passar para `tokens.css`/`painel.css` fica para o ticket 12.
 
 ### Tela nova
 
@@ -34,9 +36,10 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 
 ## Regras
 
-- **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`); verifique o que as rotas devolvem, não o detalhe interno.
+- **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`, ou `NovosFalsos` + `sessoes.NovoGerente` para comandar o falso: concluir pareamento, queda, pânico, reinício); verifique o que as rotas devolvem, não o detalhe interno.
 - **`Remote-Email` só é confiável nas rotas atrás do SSO** (painel, `/authorize`, `/login`). Rota com bypass na borda (`/mcp`, `/token`, `/register`, `/revoke`, `/.well-known/*`, `/saude`, `/arquivos/*`) nunca lê esse cabeçalho.
-- **Logs e métricas sem conteúdo de mensagem.**
+- **Logs e métricas sem conteúdo de mensagem.** Nem telefone, código ou QR de pareamento.
+- **Nunca pareie nem conecte um número real em teste automatizado**: o whatsmeow real (`FabricaWhatsmeow`) só sobe no `main`.
 - Páginas sem login não citam WhatsApp.
 - Painel acessível: `<button>`/`<a href>`/`<label>`, contraste 4.5:1, alvos de 44 px, ícone em SVG de traço (nunca emoji).
 - PT-BR em textos, commits e comentários; identificadores conforme o código. Commit sem trailers.

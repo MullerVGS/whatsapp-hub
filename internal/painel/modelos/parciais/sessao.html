@@ -1,0 +1,85 @@
+{{/* sessao: bloco de estado e pareamento do Início, trocado pelo htmx (GET /sessao, POST /parear).
+   Argumento: a vistaSessao de painel.go. data-estado: sem-numero | pareando | reconectando | conectado.
+   sessao-ajustes: o cartão Sessão de Ajustes, com Desparear. Mesmo argumento. */}}
+{{define "estado-sessao"}}{{if .Conectado}}conectado{{else if .Pareado}}reconectando{{else if .Pareando}}pareando{{else}}sem-numero{{end}}{{end}}
+
+{{define "sessao"}}<div id="sessao" class="sessao" data-estado="{{template "estado-sessao" .}}"
+{{- if .Atualizar}} hx-get="/sessao" hx-trigger="every {{.Intervalo}}" hx-vals='{"versao": "{{.Versao}}"}' hx-swap="outerHTML"{{end}}>
+{{- if .Pareado}}
+<section class="cartao" aria-labelledby="estado-numero">
+{{- if .Conectado}}
+{{template "estado" (dict "Tipo" "ok" "Texto" "Conectado" "Grande" true "Id" "estado-numero")}}
+<p class="texto-corpo">Os agentes que você autorizar já enxergam este número. Para desligar, use Desparear em <a href="/ajustes">Ajustes</a>.</p>
+{{- else}}
+{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareado, conectando…" "Grande" true "Id" "estado-numero")}}
+<p class="texto-corpo">O número está pareado e o servidor está reconectando. Não precisa fazer nada.</p>
+{{- end}}
+</section>
+{{with .Aviso}}{{template "aviso" (dict "Titulo" .)}}{{end}}
+{{with .Erro}}{{template "aviso" (dict "Tipo" "vermelho" "Titulo" .)}}{{end}}
+{{- else}}
+<header class="sessao-intro">
+<h1 class="titulo-tela">Conecte seu número</h1>
+<p class="texto-corpo">Seu WhatsApp vira um aparelho conectado desta conta. Os agentes só leem o que você liberar.</p>
+</header>
+{{with .Aviso}}{{template "aviso" (dict "Titulo" .)}}{{end}}
+{{- if .Pareando}}
+<section class="cartao" aria-labelledby="codigo-titulo">
+{{template "titulo-cartao" (dict "Titulo" "Código de pareamento" "Id" "codigo-titulo")}}
+{{- if .Codigo}}
+<div class="codigo-pareamento"><code id="codigo">{{.Codigo}}</code>{{template "botao-copiar" (dict "Valor" .Codigo "Rotulo" "código de pareamento" "Tipo" "secundario")}}</div>
+{{- else}}
+<p class="texto-apoio">O código não saiu desta vez; o QR abaixo continua valendo.</p>
+{{- end}}
+<ol class="instrucoes">
+<li>Abra o WhatsApp no celular.</li>
+<li>Aparelhos conectados › Conectar aparelho.</li>
+<li>Toque em “Conectar com número de telefone” e digite o código.</li>
+</ol>
+<p class="esperando"><span class="girando" aria-hidden="true"></span>Esperando o celular…</p>
+</section>
+{{- if .QRSVG}}
+<details class="cartao cartao-detalhes" id="qr-detalhes">
+<summary>Está no computador? Use o QR</summary>
+<div class="qr">{{.QRSVG}}</div>
+<p class="texto-apoio">Aparelhos conectados › Conectar aparelho › escanear o QR.</p>
+</details>
+{{- end}}
+{{- else}}
+<section class="cartao">
+<form class="campo" method="post" action="/parear" hx-post="/parear" hx-target="#sessao" hx-swap="outerHTML" hx-disabled-elt="find button">
+<label class="campo-rotulo" for="telefone">Seu número, com DDI e DDD</label>
+<div class="campo-linha">
+<input class="campo-entrada" id="telefone" name="telefone" type="tel" inputmode="tel" autocomplete="tel" placeholder="55 11 91234-5678" required aria-describedby="{{if .Erro}}telefone-erro {{end}}telefone-ajuda"{{if .Erro}} aria-invalid="true"{{end}}>
+{{template "botao" (dict "Texto" "Gerar código" "Tipo" "primario" "Type" "submit")}}
+</div>
+{{with .Erro}}<p class="campo-erro" id="telefone-erro" role="alert">{{.}}</p>{{end}}
+<p class="campo-ajuda" id="telefone-ajuda">Por enquanto, nenhum número pareado. Você recebe um código de 8 caracteres para digitar no celular.</p>
+</form>
+</section>
+<section class="cartao" aria-labelledby="como-funciona">
+{{template "titulo-cartao" (dict "Titulo" "Como funciona" "Id" "como-funciona")}}
+<ol class="passos">
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Pareie o número</span><span class="texto-apoio">Você recebe um código e digita no celular, em Aparelhos conectados.</span></span></li>
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Conecte um agente</span><span class="texto-apoio">Em <a href="/agentes">Agentes</a> está o endereço para adicionar no Claude ou no ChatGPT.</span></span></li>
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Escolha o que ele pode confirmar</span><span class="texto-apoio">Em <a href="/ajustes">Ajustes</a> você marca as conversas de confirmação automática.</span></span></li>
+</ol>
+</section>
+{{- end}}
+{{- end}}
+</div>{{end}}
+
+{{define "sessao-ajustes"}}<section class="cartao" id="sessao-ajustes" data-estado="{{template "estado-sessao" .}}" aria-labelledby="sessao-titulo">
+{{template "titulo-cartao" (dict "Titulo" "Sessão" "Id" "sessao-titulo")}}
+{{- if .Pareado}}
+{{if .Conectado}}{{template "estado" (dict "Tipo" "ok" "Texto" "Conectado")}}{{else}}{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareado, conectando…")}}{{end}}
+<p class="texto-apoio">Desparear desliga este aparelho do seu WhatsApp. O histórico continua aqui.</p>
+<form method="post" action="/desparear" hx-post="/desparear" hx-target="#sessao-ajustes" hx-swap="outerHTML" hx-confirm="Desparear este número? As mensagens guardadas ficam." hx-disabled-elt="find button">
+{{template "botao" (dict "Texto" "Desparear número" "Tipo" "perigo" "Type" "submit" "Largo" true)}}
+</form>
+{{- else}}
+{{if .Pareando}}{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareamento em andamento")}}{{else}}{{template "estado" (dict "Tipo" "neutro" "Texto" "Nenhum número pareado")}}{{end}}
+<div class="cartao-acoes">{{template "botao" (dict "Texto" (or (and .Pareando "Ver o código") "Parear número") "Href" "/" "Largo" true)}}</div>
+{{- end}}
+{{with .Erro}}{{template "aviso" (dict "Tipo" "vermelho" "Titulo" .)}}{{end}}
+</section>{{end}}

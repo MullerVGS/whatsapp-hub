@@ -1,11 +1,17 @@
 // Package sessoes mantém um cliente de WhatsApp por conta pareada.
 //
 // O cliente fica atrás da interface Cliente para que os testes troquem o
-// whatsmeow por um falso (ver Falso). O gerente, o pareamento e a reconexão
-// chegam no ticket 03.
+// whatsmeow (ver FabricaWhatsmeow) por um falso (ver Falso). O Gerente cuida do
+// pareamento, da reconexão com backoff e do isolamento entre contas.
 package sessoes
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"go.mau.fi/whatsmeow/types"
+)
 
 // Estado resume a sessão de uma conta para o painel.
 type Estado struct {
@@ -14,11 +20,97 @@ type Estado struct {
 }
 
 // Cliente é a conexão de uma conta com o WhatsApp.
+//
+// Os eventos chegam pelo handler de AoEvento com os tipos de
+// go.mau.fi/whatsmeow/types/events (*events.Connected, *events.Disconnected,
+// *events.LoggedOut…); o falso emite os mesmos tipos. Só Estado pode ser
+// chamado com travas do chamador seguras: os outros métodos podem emitir
+// eventos de forma síncrona.
 type Cliente interface {
 	Estado() Estado
+	// Conectar abre a conexão de uma conta já pareada. Conexão já aberta não é erro.
 	Conectar(ctx context.Context) error
+	// Parear abre uma conexão nova de pareamento para o telefone (só dígitos,
+	// com DDI) e devolve o andamento: QRs, o código de 8 caracteres e o fim.
+	// O canal é fechado depois do evento com Fim. Cancelar ctx encerra o pareamento.
+	Parear(ctx context.Context, telefone string) (<-chan EventoPareamento, error)
+	// Desparear desliga o aparelho da conta (logout) e apaga a sessão guardada.
+	// A pasta da conta e as mensagens ficam.
+	Desparear(ctx context.Context) error
 	Desconectar()
+	// Fechar desconecta e libera o sessão.db.
+	Fechar()
+	// AoEvento registra o handler de eventos; chamado uma vez, logo depois de criar.
+	AoEvento(func(evt any))
+	// Agenda dá o que o store da conta sabe de identidades e nomes.
+	Agenda() Agenda
+}
+
+// Agenda é o que o store da conta sabe de identidades: o próprio número, o
+// mapa LID→telefone, os nomes da agenda e os nomes de grupo. A ingestão usa
+// para gravar pelo telefone e com nome, e não pelo LID ou só pelo número.
+// Os métodos podem ser chamados de dentro do handler de eventos.
+type Agenda interface {
+	// Proprio é o JID de telefone da conta, sem dispositivo; vazio se não pareada.
+	Proprio() types.JID
+	// TelefoneDoLID devolve o JID de telefone de um LID, se o mapa já o conhece.
+	TelefoneDoLID(ctx context.Context, lid types.JID) (types.JID, bool)
+	// MapaLID devolve o mapa inteiro, do usuário LID ao usuário telefone (só dígitos).
+	MapaLID(ctx context.Context) (map[string]string, error)
+	// Contato devolve os nomes conhecidos de um JID (agenda, comercial, PushName).
+	Contato(ctx context.Context, jid types.JID) (types.ContactInfo, bool)
+	// Contatos devolve todos os contatos conhecidos.
+	Contatos(ctx context.Context) (map[types.JID]types.ContactInfo, error)
+	// NomeGrupo pergunta o nome do grupo; vazio se não souber (sem conexão, por exemplo).
+	NomeGrupo(ctx context.Context, grupo types.JID) string
 }
 
 // Fabrica cria o cliente de uma conta a partir da pasta dela.
 type Fabrica func(contaID, pasta string) (Cliente, error)
+
+// FimPareamento diz como um pareamento terminou.
+type FimPareamento int
+
+const (
+	// FimNenhum: o pareamento continua.
+	FimNenhum FimPareamento = iota
+	FimSucesso
+	// FimExpirou: os QRs acabaram ou o código venceu sem uso.
+	FimExpirou
+	FimErro
+)
+
+// EventoPareamento é um passo do pareamento. Só os campos preenchidos mudam.
+type EventoPareamento struct {
+	// QR é o texto do QR novo (troca a cada ~20 s).
+	QR string
+	// Codigo é o código de 8 caracteres para "Conectar com número de telefone".
+	Codigo string
+	// ErroCodigo diz que o código não saiu; o QR continua valendo.
+	ErroCodigo error
+	Fim        FimPareamento
+	// Erro detalha FimErro.
+	Erro error
+}
+
+var (
+	ErrJaPareado        = errors.New("a conta já está pareada")
+	ErrNaoPareado       = errors.New("a conta não está pareada")
+	ErrTelefoneInvalido = errors.New("telefone inválido: use DDI + DDD + número, só dígitos")
+)
+
+// NormalizarTelefone tira tudo que não é dígito e confere o tamanho de um
+// número internacional (DDI + número, sem zero na frente).
+func NormalizarTelefone(s string) (string, error) {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	t := b.String()
+	if len(t) < 10 || len(t) > 15 || strings.HasPrefix(t, "0") {
+		return "", ErrTelefoneInvalido
+	}
+	return t, nil
+}

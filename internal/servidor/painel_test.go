@@ -5,9 +5,13 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
 var secoes = []struct{ caminho, nome string }{
@@ -55,7 +59,7 @@ func TestSecoesSemLoginRecusamSemCitarOProduto(t *testing.T) {
 func TestInicioSemNumeroChamaParaParear(t *testing.T) {
 	a := subir(t)
 	_, corpo := a.get(t, "/", "dono@x.com")
-	for _, quero := range []string{"dono@x.com", "Nenhum número pareado", `href="/parear"`} {
+	for _, quero := range []string{"dono@x.com", "Conecte seu número", `data-estado="sem-numero"`, `action="/parear"`, `<label class="campo-rotulo" for="telefone">`} {
 		if !strings.Contains(corpo, quero) {
 			t.Fatalf("Início sem %q", quero)
 		}
@@ -155,4 +159,61 @@ func estaticoDe(t *testing.T, pagina, nome string) string {
 		t.Fatalf("página não referencia %s", nome)
 	}
 	return m[1]
+}
+
+func TestPollingSemMudancaNaoRedesenha(t *testing.T) {
+	h := subirHub(t, t.TempDir())
+	_, corpo := h.req(t, "POST", "/parear", "a@x.com", url.Values{"telefone": {"5511912345678"}}, htmx)
+	m := regexp.MustCompile(`hx-vals='\{"versao": "([0-9a-f]+)"\}'`).FindStringSubmatch(corpo)
+	if m == nil {
+		t.Fatalf("bloco pareando sem a versão para o polling:\n%s", corpo)
+	}
+	if st, resto := h.req(t, "GET", "/sessao?versao="+m[1], "a@x.com", nil, htmx); st != http.StatusNoContent || resto != "" {
+		t.Fatalf("polling sem mudança = %d %q, quero 204 vazio", st, resto)
+	}
+	if err := h.falsos.Da(h.contaID(t, "a@x.com")).ConcluirPareamento(); err != nil {
+		t.Fatal(err)
+	}
+	limite := time.Now().Add(3 * time.Second)
+	for {
+		st, novo := h.req(t, "GET", "/sessao?versao="+m[1], "a@x.com", nil, htmx)
+		if st == http.StatusOK && strings.Contains(novo, `data-estado="conectado"`) {
+			break
+		}
+		if time.Now().After(limite) {
+			t.Fatalf("polling não trouxe o Conectado: %d %s", st, novo)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestInicioConectadoMostraEstadoEEnderecoSemDadoInventado(t *testing.T) {
+	h := subirHub(t, t.TempDir())
+	h.parear(t, "a@x.com")
+	_, pagina := h.req(t, "GET", "/", "a@x.com", nil, nil)
+	for _, quero := range []string{`data-estado="conectado"`, "Conectado", `data-copiar="http://` + strings.TrimPrefix(h.srv.URL, "http://") + `/mcp"`} {
+		if !strings.Contains(pagina, quero) {
+			t.Fatalf("Início conectado sem %q:\n%s", quero, pagina)
+		}
+	}
+	for _, nao := range []string{sessoes.CodigoFalso, `action="/parear"`, `action="/desparear"`} {
+		if strings.Contains(pagina, nao) {
+			t.Fatalf("Início conectado não deveria ter %q", nao)
+		}
+	}
+}
+
+func TestDesparearPeloCartaoDeAjustes(t *testing.T) {
+	h := subirHub(t, t.TempDir())
+	h.parear(t, "a@x.com")
+	st, corpo := h.req(t, "POST", "/desparear", "a@x.com", nil, map[string]string{"HX-Request": "true", "HX-Target": "sessao-ajustes"})
+	if st != http.StatusOK || !strings.Contains(corpo, `id="sessao-ajustes"`) || !strings.Contains(corpo, `data-estado="sem-numero"`) || strings.Contains(corpo, "<html") {
+		t.Fatalf("desparear em Ajustes: %d %s", st, corpo)
+	}
+	if !strings.Contains(corpo, "Nenhum número pareado") || strings.Contains(corpo, `action="/desparear"`) {
+		t.Fatalf("cartão depois de desparear deveria chamar para parear:\n%s", corpo)
+	}
+	if n := h.falsos.Da(h.contaID(t, "a@x.com")).Despareadas(); n != 1 {
+		t.Fatalf("logout chamado %d vezes, quero 1", n)
+	}
 }

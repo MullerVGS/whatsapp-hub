@@ -45,6 +45,19 @@
     }, 1600);
   }
 
+  // O polling do htmx troca o bloco da sessão inteiro: o <details> do QR que
+  // estava aberto continua aberto.
+  var abertos = [];
+  document.addEventListener('htmx:beforeSwap', function () {
+    abertos = Array.prototype.map.call(document.querySelectorAll('details[id][open]'), function (d) { return d.id; });
+  });
+  document.addEventListener('htmx:afterSwap', function () {
+    abertos.forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d) d.open = true;
+    });
+  });
+
   document.addEventListener('click', function (ev) {
     var botao = ev.target.closest('[data-copiar]');
     if (!botao) return;
