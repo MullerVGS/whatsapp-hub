@@ -12,6 +12,12 @@ O painel (templates, CSS e htmx embutidos, sem build) está descrito em `AGENTS.
 
 Documentação de produto em `pessoal/.scratch/whatsapp-hub/`; regras para agentes em `AGENTS.md`.
 
+## Métricas
+
+`GET /metrics` na mesma porta do serviço (`:8000`), no formato do Prometheus, para o vmagent da VPS (job `whatsapp`, alvo `whatsapp-hub:8000`). Responde só pela rede interna: pedido com cabeçalho de proxy (`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-Ip`, `Forwarded`, `Remote-Email`) recebe 404, e a rota não tem bypass no SSO.
+
+Os nomes são os do fork (`wa_conectado`, `wa_pareado`, `wa_ban_temporario`, `wa_sessao_eventos_total{tipo,motivo}`, `wa_envios_api_total{acao,destino,resultado}`, `wa_envio_erros_total{acao,codigo}`, `wa_conta_*_24h`, `wa_api_requisicoes_total{rota,status}`, `mcp_tool_*`…), mais `wa_backup_ok`, `wa_backup_ultimo_ok_timestamp_seconds` e `wa_backup_ultima_tentativa_timestamp_seconds`. Toda série leva `conta` = ID da conta (vazio em requisição sem conta). `destino="direto_novo"` é conversa direta sem nenhuma mensagem recebida da pessoa. Nenhum rótulo leva conteúdo, telefone, JID ou e-mail. O código fica em `internal/metricas`; uma tool que manda algo ao WhatsApp chama `contarEnvio` logo depois da chamada ao cliente.
+
 ## Backup e restauração
 
 O serviço faz backup toda noite (padrão 03:30, horário de São Paulo) de todos os bancos, com ele rodando: `hub.db` (contas e tokens OAuth) e, de cada conta, `sessão.db` (sessão do whatsmeow) e `mensagens.db`. Cada banco é copiado por `VACUUM INTO`, que lê um retrato consistente mesmo com escrita acontecendo, e a cópia passa por `PRAGMA integrity_check`. O dia é montado numa pasta temporária e só aparece com o nome da data quando está completo:

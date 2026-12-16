@@ -23,6 +23,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/metricas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -45,7 +46,9 @@ type Opcoes struct {
 	// Eventos é o log de eventos: as ações gravam nele e get_new_messages
 	// lê dele. Se nil, o MCP abre um sobre Mensagens.
 	Eventos *registro.Log
-	Log     *slog.Logger
+	// Metricas conta as chamadas de tool e os envios; nil não conta.
+	Metricas *metricas.Metricas
+	Log      *slog.Logger
 	// Versao vai no serverInfo.
 	Versao string
 }
@@ -101,6 +104,7 @@ func ponte(h http.Handler) http.Handler {
 		if !ok {
 			return nil, auth.ErrInvalidToken
 		}
+		metricas.MarcarConta(r.Context(), a.Conta.ID)
 		return &auth.TokenInfo{
 			UserID: a.Conta.ID, Scopes: a.Escopos, Expiration: a.ExpiraEm,
 			Extra: map[string]any{chaveAcesso: a},
