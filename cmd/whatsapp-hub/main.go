@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/importar"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -26,12 +28,14 @@ import (
 // revisao é o commit da imagem, gravado no build.
 var revisao = "desconhecida"
 
-const uso = `uso: whatsapp-hub [serve|backup|channel]
+const uso = `uso: whatsapp-hub [serve|backup|channel|importar]
 
   serve     roda o serviço (padrão), com o backup noturno agendado
   backup    faz o backup agora (DATA_DIR, BACKUP_DIR; ver README)
   channel   channel do Claude Code: MCP stdio que traz os eventos do hub
             para a sessão (HUB_URL, HUB_STREAM_TOKEN; ver README)
+  importar  traz uma instância do fork para a conta de um e-mail, com o
+            serviço parado (whatsapp-hub importar -h)
 `
 
 func main() {
@@ -47,6 +51,8 @@ func main() {
 		os.Exit(rodarBackup())
 	case "channel":
 		os.Exit(rodarChannel())
+	case "importar":
+		os.Exit(rodarImportar(os.Args[2:]))
 	case "-h", "--help", "help":
 		fmt.Print(uso)
 		return
@@ -183,6 +189,75 @@ func rodarChannel() int {
 	defer stop()
 	if err := channel.Rodar(ctx, cfg, os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "whatsapp-hub channel: encerrado:", err)
+		return 1
+	}
+	return 0
+}
+
+// rodarImportar roda o subcomando importar: cria ou preenche a conta do
+// e-mail com a sessão, as conversas e o OAuth de uma instância do fork.
+func rodarImportar(args []string) int {
+	fs := flag.NewFlagSet("importar", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprint(os.Stderr, `uso: whatsapp-hub importar --email EMAIL [--whatsapp-db F] [--messages-db F] [--oauth-json F] [--data-dir D]
+
+Traz uma instância do fork para a conta do e-mail (criada se preciso): a
+sessão do whatsmeow (sem reparear), chats e mensagens e os clientes e tokens
+OAuth. Os arquivos de origem só são lidos; rodar de novo não duplica nada.
+Rode com o serviço parado: a sessão só é carregada quando ele sobe.
+
+`)
+		fs.PrintDefaults()
+	}
+	cfg := config.DoAmbiente()
+	email := fs.String("email", "", "e-mail do SSO do dono da conta")
+	wa := fs.String("whatsapp-db", "", "store do whatsmeow do fork (whatsapp.db)")
+	msgs := fs.String("messages-db", "", "banco de conversas do fork (messages.db)")
+	oa := fs.String("oauth-json", "", "oauth.json do servidor MCP do fork")
+	dataDir := fs.String("data-dir", cfg.DataDir, "diretório de dados do hub (DATA_DIR)")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *email == "" || fs.NArg() > 0 || (*wa == "" && *msgs == "" && *oa == "") {
+		fs.Usage()
+		return 2
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	store, err := contas.Abrir(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp-hub importar:", err)
+		return 1
+	}
+	defer store.Fechar()
+	var auth *oauth.Servico
+	if *oa != "" {
+		// A importação só grava clientes e tokens; o endereço não entra neles.
+		url := cfg.URLPublica
+		if url == "" {
+			url = "http://localhost"
+		}
+		auth, err = oauth.Novo(oauth.Opcoes{DataDir: *dataDir, Contas: store, URLPublica: url, Log: log})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "whatsapp-hub importar:", err)
+			return 1
+		}
+		defer auth.Fechar()
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	r, err := importar.Importar(ctx, importar.Opcoes{
+		Contas: store, OAuth: auth, Email: *email, Log: log,
+		WhatsappDB: *wa, MessagesDB: *msgs, OAuthJSON: *oa,
+	})
+	fmt.Print(r)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp-hub importar:", err)
 		return 1
 	}
 	return 0
