@@ -2,8 +2,10 @@ package sessoes
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -45,17 +47,37 @@ type Falso struct {
 	gruposLID  map[types.JID]bool
 	falharEnv  int
 	numEnviada int
+
+	// CDN simulada: bytes por DirectPath, para BaixarMidia.
+	cdn      map[string][]byte
+	numCDN   int
+	baixadas int
 }
 
 // EnvioFalso é uma ação de envio que o falso recebeu.
 type EnvioFalso struct {
-	// Tipo: texto, reacao, edicao ou apagar.
+	// Tipo: texto, reacao, edicao, apagar ou midia.
 	Tipo      string
 	Chat      types.JID
 	Remetente types.JID // só na reação
 	ID        string    // o da mensagem criada (texto) ou o da mensagem alvo
-	Texto     string    // texto enviado ou novo (edição) ou a reação
+	Texto     string    // texto enviado ou novo (edição), a reação ou a legenda
+	Midia     *MidiaFalsa
 }
+
+// MidiaFalsa é o arquivo que o falso recebeu num envio de mídia.
+type MidiaFalsa struct {
+	Tipo     string // EnvioImagem, EnvioVideo, EnvioVoz ou EnvioDocumento
+	Nome     string
+	Mimetype string
+	Tamanho  int64 // o anunciado por quem enviou
+	Dados    []byte
+	Segundos uint32
+	Onda     []byte
+}
+
+// ErrMidiaFalsaAusente é o erro de BaixarMidia para um DirectPath que a CDN simulada não tem.
+var ErrMidiaFalsaAusente = errors.New("mídia não está na CDN simulada")
 
 // ErrEnvioFalso é a falha que FalharEnvios provoca.
 var ErrEnvioFalso = errors.New("falha simulada de envio")
@@ -103,7 +125,7 @@ func FabricaFalsa() Fabrica { return NovosFalsos().Fabrica() }
 
 func novoFalso(pasta string) *Falso {
 	f := &Falso{pasta: pasta, lids: map[string]string{}, contatos: map[types.JID]types.ContactInfo{}, grupos: map[types.JID]string{},
-		reacoes: map[string]string{}, gruposLID: map[types.JID]bool{}}
+		reacoes: map[string]string{}, gruposLID: map[types.JID]bool{}, cdn: map[string][]byte{}}
 	if _, err := os.Stat(f.arquivo()); err == nil {
 		f.estado.Pareado = true
 	}
@@ -439,4 +461,69 @@ func (f *Falso) Reacao(chat types.JID, id string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.reacoes[chat.String()+"|"+id]
+}
+
+// publicar põe os bytes na CDN simulada e devolve a descrição de download.
+func (f *Falso) publicar(tipo string, dados []byte) Midia {
+	f.numCDN++
+	dp := fmt.Sprintf("/v/t62.falso/%d_n.enc?ccb=11-4&oh=falso&oe=%d", f.numCDN, f.numCDN)
+	f.cdn[dp] = append([]byte(nil), dados...)
+	h := sha256.Sum256(dados)
+	he := sha256.Sum256(append([]byte("cifrado:"), dados...))
+	chave := sha256.Sum256([]byte(dp))
+	return Midia{
+		Tipo: tipo, URL: "https://mmg.whatsapp.net" + dp, DirectPath: dp, MediaKey: chave[:],
+		FileSHA256: h[:], FileEncSHA256: he[:], Tamanho: uint64(len(dados)),
+	}
+}
+
+// PublicarMidia põe um arquivo na CDN simulada, como se alguém o tivesse
+// mandado, e devolve os campos de download para gravar na mensagem.
+func (f *Falso) PublicarMidia(tipo string, dados []byte) Midia {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.publicar(tipo, dados)
+}
+
+// Baixadas conta os downloads de mídia feitos pela CDN simulada.
+func (f *Falso) Baixadas() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.baixadas
+}
+
+func (f *Falso) BaixarMidia(_ context.Context, m Midia, destino *os.File) error {
+	f.mu.Lock()
+	dados, ok := f.cdn[m.DirectPath]
+	conectado := f.estado.Conectado
+	if ok && conectado {
+		f.baixadas++
+	}
+	f.mu.Unlock()
+	if !conectado {
+		return ErrNaoConectado
+	}
+	if !ok {
+		return ErrMidiaFalsaAusente
+	}
+	_, err := destino.Write(dados)
+	return err
+}
+
+func (f *Falso) EnviarMidia(_ context.Context, para types.JID, m MidiaEnvio) (Enviada, Midia, error) {
+	// Lê fora da trava, como o whatsmeow lê o arquivo antes de enviar.
+	dados, err := io.ReadAll(m.Conteudo)
+	if err != nil {
+		return Enviada{}, Midia{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := fmt.Sprintf("3EB0FA%010d", f.numEnviada+1)
+	mf := &MidiaFalsa{Tipo: m.Tipo, Nome: m.Nome, Mimetype: m.Mimetype, Tamanho: m.Tamanho, Dados: dados,
+		Segundos: m.Segundos, Onda: m.Onda}
+	if err := f.registrar(EnvioFalso{Tipo: "midia", Chat: para, ID: id, Texto: m.Legenda, Midia: mf}); err != nil {
+		return Enviada{}, Midia{}, err
+	}
+	f.numEnviada++
+	return Enviada{ID: id, Em: time.Now()}, f.publicar(m.Tipo, dados), nil
 }

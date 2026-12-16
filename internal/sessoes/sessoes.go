@@ -8,6 +8,8 @@ package sessoes
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -64,6 +66,50 @@ type Cliente interface {
 	// GrupoPorLID pergunta ao WhatsApp se o grupo endereça os participantes
 	// por LID (então a chave de uma reação leva o LID do remetente).
 	GrupoPorLID(ctx context.Context, grupo types.JID) (bool, error)
+	// EnviarMidia sobe o arquivo (lido em streaming de m.Conteudo) e manda a
+	// mensagem de mídia ao chat. Devolve o envio e o que foi subido, para
+	// quem chama gravar a mídia no mensagens.db.
+	EnviarMidia(ctx context.Context, para types.JID, m MidiaEnvio) (Enviada, Midia, error)
+	// BaixarMidia baixa e decifra a mídia de uma mensagem direto no arquivo
+	// destino, sem passar o arquivo inteiro pela memória.
+	BaixarMidia(ctx context.Context, m Midia, destino *os.File) error
+}
+
+// Midia é o que o WhatsApp precisa para baixar a mídia de uma mensagem (os
+// campos de download guardados no mensagens.db).
+type Midia struct {
+	// Tipo: image, video, audio, document ou sticker.
+	Tipo string
+	URL  string
+	// DirectPath leva a query (oh, oe, _nc_sid), que assina o caminho na CDN.
+	DirectPath    string
+	MediaKey      []byte
+	FileSHA256    []byte
+	FileEncSHA256 []byte
+	Tamanho       uint64
+}
+
+// Tipos de envio de mídia: como o WhatsApp mostra o arquivo.
+const (
+	EnvioImagem    = "image"
+	EnvioVideo     = "video"
+	EnvioVoz       = "audio" // nota de voz (Ogg Opus)
+	EnvioDocumento = "document"
+)
+
+// MidiaEnvio é um arquivo a enviar.
+type MidiaEnvio struct {
+	// Tipo: EnvioImagem, EnvioVideo, EnvioVoz ou EnvioDocumento.
+	Tipo     string
+	Conteudo io.Reader
+	Tamanho  int64
+	Nome     string
+	Mimetype string
+	// Legenda vai com imagem, vídeo e documento; a nota de voz não tem.
+	Legenda string
+	// Segundos e Onda só valem para a nota de voz.
+	Segundos uint32
+	Onda     []byte
 }
 
 // Enviada é o que o WhatsApp devolve de um envio.

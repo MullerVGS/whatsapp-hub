@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -352,6 +354,102 @@ func (w *clienteWA) GrupoPorLID(ctx context.Context, grupo types.JID) (bool, err
 		return false, err
 	}
 	return info != nil && info.AddressingMode == types.AddressingModeLID, nil
+}
+
+// tiposWA leva o tipo guardado ao tipo de mídia do whatsmeow (as chaves da
+// cifra dependem dele; figurinha usa as de imagem).
+var tiposWA = map[string]whatsmeow.MediaType{
+	"image": whatsmeow.MediaImage, "sticker": whatsmeow.MediaImage, "video": whatsmeow.MediaVideo,
+	"audio": whatsmeow.MediaAudio, "document": whatsmeow.MediaDocument,
+}
+
+// baixavel apresenta a Midia guardada como whatsmeow.DownloadableMessage.
+type baixavel struct {
+	m    Midia
+	tipo whatsmeow.MediaType
+}
+
+func (b baixavel) GetDirectPath() string             { return b.m.DirectPath }
+func (b baixavel) GetMediaKey() []byte               { return b.m.MediaKey }
+func (b baixavel) GetFileSHA256() []byte             { return b.m.FileSHA256 }
+func (b baixavel) GetFileEncSHA256() []byte          { return b.m.FileEncSHA256 }
+func (b baixavel) GetMediaType() whatsmeow.MediaType { return b.tipo }
+func (b baixavel) GetFileLength() uint64             { return b.m.Tamanho }
+
+func (w *clienteWA) BaixarMidia(ctx context.Context, m Midia, destino *os.File) error {
+	tipo, ok := tiposWA[m.Tipo]
+	if !ok {
+		return fmt.Errorf("tipo de mídia sem download: %q", m.Tipo)
+	}
+	if m.DirectPath == "" {
+		// Sem DirectPath guardado: o caminho sai da URL, com a query que o assina.
+		if _, depois, ok := strings.Cut(m.URL, ".net/"); ok {
+			m.DirectPath = "/" + depois
+		}
+	}
+	return w.atual().DownloadToFile(ctx, baixavel{m: m, tipo: tipo}, destino)
+}
+
+func (w *clienteWA) EnviarMidia(ctx context.Context, para types.JID, m MidiaEnvio) (Enviada, Midia, error) {
+	tipo, ok := tiposWA[m.Tipo]
+	if !ok || m.Tipo == "sticker" {
+		return Enviada{}, Midia{}, fmt.Errorf("tipo de envio desconhecido: %q", m.Tipo)
+	}
+	cli := w.atual()
+	// O whatsmeow cifra num temporário e sobe dele: o arquivo não fica inteiro na memória.
+	up, err := cli.UploadReader(ctx, m.Conteudo, nil, tipo)
+	if err != nil {
+		return Enviada{}, Midia{}, err
+	}
+	var legenda *string
+	if m.Legenda != "" {
+		legenda = proto.String(m.Legenda)
+	}
+	msg := &waE2E.Message{}
+	switch m.Tipo {
+	case EnvioImagem:
+		msg.ImageMessage = &waE2E.ImageMessage{
+			Caption: legenda, Mimetype: proto.String(m.Mimetype),
+			URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}
+	case EnvioVideo:
+		msg.VideoMessage = &waE2E.VideoMessage{
+			Caption: legenda, Mimetype: proto.String(m.Mimetype),
+			URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}
+	case EnvioVoz:
+		msg.AudioMessage = &waE2E.AudioMessage{
+			Mimetype: proto.String("audio/ogg; codecs=opus"),
+			URL:      &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+			Seconds: proto.Uint32(m.Segundos), PTT: proto.Bool(true), Waveform: m.Onda,
+		}
+	default:
+		msg.DocumentMessage = &waE2E.DocumentMessage{
+			Title: proto.String(m.Nome), FileName: proto.String(m.Nome), Caption: legenda,
+			Mimetype: proto.String(m.Mimetype),
+			URL:      &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}
+		if legenda != nil {
+			// Documento com legenda: o WhatsApp atual só mostra a legenda neste envelope.
+			msg = &waE2E.Message{DocumentWithCaptionMessage: &waE2E.FutureProofMessage{Message: msg}}
+		}
+	}
+	resp, err := cli.SendMessage(ctx, para, msg)
+	if err != nil {
+		return Enviada{}, Midia{}, err
+	}
+	e := Enviada{ID: resp.ID, Em: resp.Timestamp}
+	if e.Em.IsZero() {
+		e.Em = time.Now()
+	}
+	return e, Midia{
+		Tipo: m.Tipo, URL: up.URL, DirectPath: up.DirectPath, MediaKey: up.MediaKey,
+		FileSHA256: up.FileSHA256, FileEncSHA256: up.FileEncSHA256, Tamanho: up.FileLength,
+	}, nil
 }
 
 func (w *clienteWA) Fechar() {

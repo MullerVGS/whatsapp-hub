@@ -9,9 +9,9 @@
 // Tools ficam num arquivo por grupo (conversas.go: list_chats e
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
 // citações; acoes.go: send_message, react_to_message, edit_message e
-// delete_message). Um grupo novo é um arquivo com uma função
-// registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
-// cada tool, mais uma linha em grupos.
+// delete_message; arquivos.go: get_media, send_file e create_upload_url).
+// Um grupo novo é um arquivo com uma função registrar<Grupo>(s *Servico, srv
+// *sdk.Server) que chama adicionar para cada tool, mais uma linha em grupos.
 package mcp
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -32,6 +33,7 @@ var grupos = []func(*Servico, *sdk.Server){
 	registrarConversas,
 	registrarLeitura,
 	registrarAcoes,
+	registrarArquivos,
 }
 
 // Opcoes são as dependências do MCP.
@@ -40,7 +42,9 @@ type Opcoes struct {
 	OAuth     *oauth.Servico
 	// Sessoes dá o cliente conectado de cada conta às tools que enviam.
 	Sessoes *sessoes.Gerente
-	Log     *slog.Logger
+	// Arquivos guarda a mídia das contas e cria os links de /arquivos.
+	Arquivos *arquivos.Servico
+	Log      *slog.Logger
 	// Versao vai no serverInfo.
 	Versao string
 }
@@ -77,17 +81,33 @@ func (s *Servico) Handler() http.Handler {
 		// host. Aqui ela não protege nada: sem o token Bearer, que o
 		// navegador não manda sozinho, o pedido nem chega ao MCP.
 		DisableLocalhostProtection: true,
+		// O send_file aceita o arquivo inteiro em base64 (até 25 MB, um terço
+		// a mais em base64); o padrão do SDK (4 MiB) cortaria antes.
+		MaxRequestBodyBytes: s.maxCorpo(),
 	})
-	return s.o.OAuth.Exigir(ponte(h))
+	return s.o.OAuth.Exigir(ponte(s.o.OAuth, h))
 }
 
-// chaveAcesso guarda o oauth.Acesso no TokenInfo que o SDK entrega às tools.
-const chaveAcesso = "acesso"
+// maxCorpo é o maior POST aceito em /mcp: o base64 do maior arquivo do
+// send_file mais folga para o resto do JSON.
+func (s *Servico) maxCorpo() int64 {
+	if s.o.Arquivos == nil {
+		return sdk.DefaultMaxRequestBodyBytes
+	}
+	return max(sdk.DefaultMaxRequestBodyBytes, s.o.Arquivos.MaxBase64()/3*4+1<<20)
+}
+
+// chaveAcesso guarda o oauth.Acesso no TokenInfo que o SDK entrega às tools;
+// chaveBase, o endereço público por onde o pedido chegou (para os links).
+const (
+	chaveAcesso = "acesso"
+	chaveBase   = "base"
+)
 
 // ponte leva o Acesso que oauth.Exigir validou para o contexto do SDK: o
 // handler das tools não recebe o contexto da requisição HTTP, só o
 // auth.TokenInfo (em CallToolRequest.Extra).
-func ponte(h http.Handler) http.Handler {
+func ponte(o *oauth.Servico, h http.Handler) http.Handler {
 	return auth.RequireBearerToken(func(_ context.Context, _ string, r *http.Request) (*auth.TokenInfo, error) {
 		a, ok := oauth.AcessoDe(r.Context())
 		if !ok {
@@ -95,9 +115,17 @@ func ponte(h http.Handler) http.Handler {
 		}
 		return &auth.TokenInfo{
 			UserID: a.Conta.ID, Scopes: a.Escopos, Expiration: a.ExpiraEm,
-			Extra: map[string]any{chaveAcesso: a},
+			Extra: map[string]any{chaveAcesso: a, chaveBase: o.Base(r)},
 		}, nil
 	}, nil)(h)
+}
+
+func baseDe(req *sdk.CallToolRequest) string {
+	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+		return ""
+	}
+	b, _ := req.Extra.TokenInfo.Extra[chaveBase].(string)
+	return b
 }
 
 func acessoDe(req *sdk.CallToolRequest) (oauth.Acesso, bool) {

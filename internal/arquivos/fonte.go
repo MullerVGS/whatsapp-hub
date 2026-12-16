@@ -1,0 +1,196 @@
+package arquivos
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+)
+
+// Fonte é de onde vem o arquivo do send_file: exatamente um entre Base64,
+// URL e Caminho. Nome é o nome pedido (opcional).
+type Fonte struct {
+	Base64, URL, Caminho, Nome string
+}
+
+// Arquivo é um arquivo pronto para enviar.
+type Arquivo struct {
+	dados      []byte // base64: já na memória
+	caminho    string // URL e caminho: lido do disco em streaming
+	temporario bool   // baixado de URL: apagado em Fechar
+
+	Tamanho int64
+	Nome    string
+	Mime    string
+}
+
+var errUmaFonte = errors.New("passe exatamente um entre file_base64, url e file_path")
+
+// Abrir resolve a fonte. Feche o Arquivo depois de enviar.
+func (s *Servico) Abrir(ctx context.Context, conta string, f Fonte) (*Arquivo, error) {
+	n := 0
+	for _, v := range []string{f.Base64, f.URL, f.Caminho} {
+		if strings.TrimSpace(v) != "" {
+			n++
+		}
+	}
+	if n != 1 {
+		return nil, errUmaFonte
+	}
+	a := &Arquivo{}
+	var sugerido, tipoURL string
+	var inicio []byte
+	switch {
+	case strings.TrimSpace(f.Base64) != "":
+		dados, err := s.decodificar(f.Base64)
+		if err != nil {
+			return nil, err
+		}
+		a.dados, a.Tamanho = dados, int64(len(dados))
+		inicio = dados[:min(len(dados), tamanhoInicio)]
+	case strings.TrimSpace(f.URL) != "":
+		b, err := s.baixarURL(ctx, conta, strings.TrimSpace(f.URL))
+		if err != nil {
+			return nil, err
+		}
+		a.caminho, a.temporario, sugerido, tipoURL = b.caminho, true, b.nome, b.tipo
+	default:
+		abs, rel, info, err := s.NoStore(conta, f.Caminho)
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() > s.o.MaxArquivo {
+			return nil, fmt.Errorf("arquivo maior que %s, o limite do WhatsApp", limiteTexto(s.o.MaxArquivo))
+		}
+		a.caminho = abs
+		// A mídia baixada fica como <id da mensagem>_<nome>; upload fica com o nome.
+		sugerido = filepath.Base(abs)
+		if strings.HasPrefix(rel, PastaMidia+"/") {
+			if _, depois, ok := strings.Cut(sugerido, "_"); ok {
+				sugerido = depois
+			}
+		}
+	}
+	if a.caminho != "" {
+		info, err := os.Stat(a.caminho)
+		if err != nil {
+			a.Fechar()
+			return nil, errNaoExiste
+		}
+		a.Tamanho = info.Size()
+		if inicio, err = a.ler(tamanhoInicio); err != nil {
+			a.Fechar()
+			return nil, errNaoExiste
+		}
+	}
+	if a.Tamanho == 0 {
+		a.Fechar()
+		return nil, errArquivoVazio
+	}
+	nome := NomeSeguro(f.Nome)
+	if nome == "" {
+		nome = NomeSeguro(sugerido)
+	}
+	if nome == "" {
+		nome = "arquivo"
+	}
+	a.Mime = MimeDe(nome, inicio)
+	if a.Mime == Octeto && tipoURL != "" {
+		a.Mime = tipoBase(tipoURL)
+	}
+	a.Nome = completarExtensao(nome, a.Mime)
+	return a, nil
+}
+
+func (s *Servico) decodificar(texto string) ([]byte, error) {
+	texto = strings.TrimSpace(texto)
+	if strings.HasPrefix(texto, "data:") {
+		if _, depois, ok := strings.Cut(texto, ","); ok {
+			texto = depois
+		}
+	}
+	texto = strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, texto)
+	if int64(len(texto))*3/4 > s.o.MaxBase64+3 {
+		return nil, fmt.Errorf("file_base64 passa de %s; para arquivo grande use create_upload_url", limiteTexto(s.o.MaxBase64))
+	}
+	texto = strings.TrimRight(texto, "=")
+	dados, err := base64.RawStdEncoding.DecodeString(texto)
+	if err != nil {
+		if d, err2 := base64.RawURLEncoding.DecodeString(texto); err2 == nil {
+			return d, nil
+		}
+		return nil, errors.New("file_base64 não é base64 válido")
+	}
+	if int64(len(dados)) > s.o.MaxBase64 {
+		return nil, fmt.Errorf("file_base64 passa de %s; para arquivo grande use create_upload_url", limiteTexto(s.o.MaxBase64))
+	}
+	return dados, nil
+}
+
+// ler devolve até n bytes do começo do arquivo.
+func (a *Arquivo) ler(n int64) ([]byte, error) {
+	if a.dados != nil {
+		return a.dados[:min(int64(len(a.dados)), n)], nil
+	}
+	f, err := os.Open(a.caminho)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, n))
+}
+
+func (a *Arquivo) abrir() (io.ReadCloser, error) {
+	if a.dados != nil {
+		return io.NopCloser(bytes.NewReader(a.dados)), nil
+	}
+	return os.Open(a.caminho)
+}
+
+// Fechar apaga o arquivo baixado de URL.
+func (a *Arquivo) Fechar() {
+	if a.temporario && a.caminho != "" {
+		apagar(a.caminho)
+	}
+}
+
+// Envio decide como o WhatsApp mostra o arquivo e abre o conteúdo: JPEG, PNG,
+// WebP e GIF como foto, MP4 como vídeo e Ogg Opus como nota de voz, todos até
+// 16 MB; o resto, e o que passa disso, como documento. Feche o io.Closer
+// depois de enviar.
+func (a *Arquivo) Envio(comoDocumento bool, legenda string) (sessoes.MidiaEnvio, io.Closer, error) {
+	m := sessoes.MidiaEnvio{Tipo: sessoes.EnvioDocumento, Tamanho: a.Tamanho, Nome: a.Nome, Mimetype: a.Mime, Legenda: legenda}
+	if !comoDocumento && a.Tamanho <= MaxNaConversa {
+		switch tipoBase(a.Mime) {
+		case "image/jpeg", "image/png", "image/webp", "image/gif":
+			m.Tipo = sessoes.EnvioImagem
+		case "video/mp4":
+			m.Tipo = sessoes.EnvioVideo
+		case "audio/ogg":
+			// Nota de voz só com Ogg Opus que dá para analisar; o resto vai como documento.
+			if dados, err := a.ler(MaxNaConversa); err == nil {
+				if seg, onda, err := analisarOgg(dados); err == nil {
+					m.Tipo, m.Segundos, m.Onda, m.Mimetype, m.Legenda = sessoes.EnvioVoz, seg, onda, "audio/ogg; codecs=opus", ""
+				}
+			}
+		}
+	}
+	r, err := a.abrir()
+	if err != nil {
+		return sessoes.MidiaEnvio{}, nil, errNaoExiste
+	}
+	m.Conteudo = r
+	return m, r, nil
+}

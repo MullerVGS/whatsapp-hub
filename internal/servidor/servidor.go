@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mcp"
@@ -34,6 +35,9 @@ type Opcoes struct {
 	OAuth *oauth.Servico
 	// Versao é a revisão do binário, anunciada pelo MCP.
 	Versao string
+	// Arquivos guarda a mídia das contas e serve /arquivos; se nil, o
+	// servidor cria um com os limites padrão.
+	Arquivos *arquivos.Servico
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -48,6 +52,9 @@ func Novo(o Opcoes) http.Handler {
 		o.Gerente = sessoes.NovoGerente(o.Contas, o.Sessoes, o.Log)
 		ingestao.Novo(o.Mensagens, o.Log).Ligar(o.Gerente)
 	}
+	if o.Arquivos == nil {
+		o.Arquivos = arquivos.Novo(arquivos.Opcoes{Pasta: o.Contas.Pasta, Log: o.Log})
+	}
 	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Log: o.Log}
 
 	mux := http.NewServeMux()
@@ -56,11 +63,14 @@ func Novo(o Opcoes) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	p.Registrar(mux)
+	// /arquivos tem bypass do SSO na borda: a credencial é o token do link.
+	o.Arquivos.Registrar(mux)
 	if o.OAuth != nil {
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {
-		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Log: o.Log, Versao: o.Versao}).Handler()
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Arquivos: o.Arquivos,
+			Log: o.Log, Versao: o.Versao}).Handler()
 		mux.Handle("/mcp", h)
 		mux.Handle("/mcp/", h)
 	}
