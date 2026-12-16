@@ -14,6 +14,9 @@ services:
         required: false
     volumes:
       - dados:/data
+      # Backup noturno: pasta do host, criada antes do primeiro up com dono
+      # 10001 (o usuário hub da imagem). Ver README, "Backup e restauração".
+      - ${BACKUP_HOST_DIR:-/root/backups/whatsapp-hub}:/backups
     networks:
       - admin_network
     mem_limit: 1g

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/backup"
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
@@ -25,9 +26,10 @@ import (
 // revisao é o commit da imagem, gravado no build.
 var revisao = "desconhecida"
 
-const uso = `uso: whatsapp-hub [serve|channel]
+const uso = `uso: whatsapp-hub [serve|backup|channel]
 
-  serve     roda o serviço (padrão)
+  serve     roda o serviço (padrão), com o backup noturno agendado
+  backup    faz o backup agora (DATA_DIR, BACKUP_DIR; ver README)
   channel   channel do Claude Code: MCP stdio que traz os eventos do hub
             para a sessão (HUB_URL, HUB_STREAM_TOKEN; ver README)
 `
@@ -41,6 +43,8 @@ func main() {
 	switch cmd {
 	case "serve":
 		err = serve()
+	case "backup":
+		os.Exit(rodarBackup())
 	case "channel":
 		os.Exit(rodarChannel())
 	case "-h", "--help", "help":
@@ -65,6 +69,11 @@ func serve() error {
 		return err
 	}
 	defer store.Fechar()
+
+	bk, horario, err := novoBackup(cfg, log)
+	if err != nil {
+		return err
+	}
 
 	var auth *oauth.Servico
 	if cfg.URLPublica == "" {
@@ -95,6 +104,11 @@ func serve() error {
 		return err
 	}
 	go ing.Rodar(ctx, ingestao.ReconciliarACada)
+	if horario != nil {
+		go bk.Agendar(ctx, *horario)
+	} else {
+		log.Warn("backup noturno desligado (BACKUP_HORARIO)")
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -113,6 +127,45 @@ func serve() error {
 		return err
 	}
 	return nil
+}
+
+// novoBackup monta o backup da configuração. horario nil = agendador desligado.
+func novoBackup(cfg config.Config, log *slog.Logger) (*backup.Backup, *backup.Horario, error) {
+	fuso, err := time.LoadLocation(cfg.BackupFuso)
+	if err != nil {
+		return nil, nil, fmt.Errorf("BACKUP_FUSO: %w", err)
+	}
+	bk := backup.Novo(backup.Opcoes{
+		DataDir: cfg.DataDir, Destino: cfg.BackupDir, Retencao: cfg.BackupRetencao, Fuso: fuso, Log: log,
+	})
+	if cfg.BackupHorario == backup.HorarioDesligado {
+		return bk, nil, nil
+	}
+	h, err := backup.LerHorario(cfg.BackupHorario)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bk, &h, nil
+}
+
+// rodarBackup faz um backup na hora e sai: 0 se deu certo.
+func rodarBackup() int {
+	cfg := config.DoAmbiente()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	bk, _, err := novoBackup(cfg, log)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp-hub backup:", err)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	rel, err := bk.Rodar(ctx)
+	if err != nil {
+		return 1
+	}
+	fmt.Printf("%s: %d contas, %d arquivos, %d bytes em %s\n",
+		rel.Pasta, rel.Contas, len(rel.Arquivos), rel.Bytes, rel.Duracao.Round(time.Millisecond))
+	return 0
 }
 
 // rodarChannel roda o subcomando channel. stdout é do protocolo MCP: toda
