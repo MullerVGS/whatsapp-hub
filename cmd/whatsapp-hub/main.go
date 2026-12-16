@@ -111,8 +111,10 @@ func serve() error {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           servidor.Novo(servidor.Opcoes{Contas: store, Gerente: gerente, Log: log, OAuth: auth}),
+		Addr: cfg.Addr,
+		Handler: servidor.Novo(servidor.Opcoes{
+			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Versao: revisao,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

@@ -32,7 +32,7 @@ func TestFormatoUnico(t *testing.T) {
 	}
 	ultima := linhas[3]
 	if !strings.HasPrefix(ultima, "[15/12 23:57] Eu: "+strings.Repeat("á", 500)+"…") ||
-		!strings.HasSuffix(ultima, "(cortada: 1.240 caracteres; list_messages com with_ids e o id para ler inteira)") {
+		!strings.HasSuffix(ultima, "(cortada: 1.240 caracteres; get_message_context com o id para ler inteira)") {
 		t.Errorf("corte: %q", ultima)
 	}
 
