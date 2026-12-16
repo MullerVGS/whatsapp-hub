@@ -23,9 +23,17 @@ type Config struct {
 	// Validade dos tokens (OAUTH_ACCESS_TTL e OAUTH_REFRESH_TTL, em segundos); zero = padrão.
 	DuracaoAcesso  time.Duration
 	DuracaoRefresh time.Duration
+
+	// Backup noturno: pasta de destino (BACKUP_DIR), horário HH:MM ou
+	// "desligado" (BACKUP_HORARIO), fuso do horário e das datas (BACKUP_FUSO) e
+	// dias guardados (BACKUP_RETENCAO_DIAS; zero = padrão).
+	BackupDir      string
+	BackupHorario  string
+	BackupFuso     string
+	BackupRetencao int
 }
 
-// DoAmbiente lê ADDR e DATA_DIR, com padrões para rodar no container.
+// DoAmbiente lê o ambiente, com padrões para rodar no container.
 func DoAmbiente() Config {
 	return Config{
 		Addr:    padrao(os.Getenv("ADDR"), ":8000"),
@@ -36,6 +44,11 @@ func DoAmbiente() Config {
 		Callbacks:      lista(os.Getenv("OAUTH_ALLOWED_REDIRECT_URIS")),
 		DuracaoAcesso:  segundos(os.Getenv("OAUTH_ACCESS_TTL")),
 		DuracaoRefresh: segundos(os.Getenv("OAUTH_REFRESH_TTL")),
+
+		BackupDir:      padrao(os.Getenv("BACKUP_DIR"), "/backups"),
+		BackupHorario:  padrao(strings.TrimSpace(os.Getenv("BACKUP_HORARIO")), "03:30"),
+		BackupFuso:     padrao(strings.TrimSpace(os.Getenv("BACKUP_FUSO")), "America/Sao_Paulo"),
+		BackupRetencao: inteiro(os.Getenv("BACKUP_RETENCAO_DIAS")),
 	}
 }
 
@@ -55,6 +68,14 @@ func segundos(v string) time.Duration {
 		return 0
 	}
 	return time.Duration(n) * time.Second
+}
+
+func inteiro(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 func padrao(v, p string) string {

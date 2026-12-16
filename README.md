@@ -10,6 +10,62 @@ docker compose build
 
 Documentação de produto em `pessoal/.scratch/whatsapp-hub/`; regras para agentes em `AGENTS.md`.
 
+## Backup e restauração
+
+O serviço faz backup toda noite (padrão 03:30, horário de São Paulo) de todos os bancos, com ele rodando: `hub.db` (contas e tokens OAuth) e, de cada conta, `sessão.db` (sessão do whatsmeow) e `mensagens.db`. Cada banco é copiado por `VACUUM INTO`, que lê um retrato consistente mesmo com escrita acontecendo, e a cópia passa por `PRAGMA integrity_check`. O dia é montado numa pasta temporária e só aparece com o nome da data quando está completo:
+
+```
+/root/backups/whatsapp-hub/          (host; /backups no container)
+  2026-12-16/
+    hub.db
+    contas/<id>/sessão.db
+    contas/<id>/mensagens.db
+```
+
+Guarda os últimos 7 dias, hoje incluído; as datas mais velhas são apagadas depois de cada backup bem-sucedido (um backup que falha não apaga nada). Só pastas com nome `AAAA-MM-DD` são apagadas. Rodar de novo no mesmo dia substitui a pasta do dia. O log diz contas, arquivos, bytes e duração, nunca conteúdo.
+
+Preparar o host uma vez, antes do primeiro `docker compose up` com o backup (o container roda como uid 10001):
+
+```
+install -d -o 10001 -g 10001 -m 700 /root/backups/whatsapp-hub
+```
+
+Backup na hora (o serviço continua rodando; se o agendado estiver em andamento, este é recusado):
+
+```
+docker compose exec hub whatsapp-hub backup
+```
+
+| Variável | Uso |
+| --- | --- |
+| `BACKUP_HOST_DIR` | Pasta do host montada em `/backups` (compose). Padrão `/root/backups/whatsapp-hub`. |
+| `BACKUP_DIR` | Pasta de destino dentro do container. Padrão `/backups`. |
+| `BACKUP_HORARIO` | `HH:MM` do backup diário, ou `desligado`. Padrão `03:30`. |
+| `BACKUP_FUSO` | Fuso do horário e do nome das pastas. Padrão `America/Sao_Paulo`. |
+| `BACKUP_RETENCAO_DIAS` | Dias guardados. Padrão 7. |
+
+### Restaurar
+
+Com o serviço parado, nada escreve nos bancos. Os `-wal` e `-shm` do banco que vai ser substituído precisam sair junto: são do banco antigo e estragariam o restaurado.
+
+```
+cd <clone do whatsapp-hub>
+docker compose stop hub
+ORIG=/root/backups/whatsapp-hub/2026-12-16
+restaurar() { docker compose run --rm --no-deps -v "$ORIG:/restaurar:ro" --entrypoint sh hub -c "$1"; }
+
+# Uma conta:
+ID=<id da conta>
+restaurar "cd /data/contas/$ID && rm -f *.db *.db-wal *.db-shm && cp /restaurar/contas/$ID/*.db ."
+
+# Ou tudo (contas e tokens):
+restaurar "rm -f /data/hub.db* /data/contas/*/*.db* && cp -R /restaurar/. /data/"
+
+docker compose up -d hub
+```
+
+Depois de subir, confira no painel que a conta aparece conectada e com as mensagens. Mensagens que chegaram entre o backup e a restauração voltam só se o WhatsApp as reentregar; restaurar `sessão.db` antiga pode exigir parear de novo se o celular tiver renovado as chaves no meio tempo. Restaurar o `hub.db` volta os tokens OAuth à data do backup: agentes conectados depois dela precisam autorizar de novo.
+
 ## Channel do Claude Code
 
 `whatsapp-hub channel` é um servidor MCP stdio que o Claude Code carrega como [channel](https://code.claude.com/docs/en/channels-reference): ele assina o `/stream` do hub com um token de stream e põe cada evento (mensagem, reação, edição, apagada, estado da sessão) na sessão aberta, como `<channel source="whatsapp" tipo="mensagem" chat_jid="…" …>[Tarefas] Arthur, 00:22: …</channel>`. É só de leitura; para ler a conversa inteira ou responder, a sessão usa as tools do MCP do hub. Mensagens enviadas pela própria API ficam de fora.
