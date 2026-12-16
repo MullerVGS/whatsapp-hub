@@ -40,7 +40,7 @@ func Novo(o Opcoes) http.Handler {
 	if o.Gerente == nil {
 		o.Gerente = sessoes.NovoGerente(o.Contas, o.Sessoes, o.Log)
 	}
-	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Log: o.Log}
+	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Log: o.Log}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saude", func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +52,7 @@ func Novo(o Opcoes) http.Handler {
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {
-		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Log: o.Log, Versao: o.Versao}).Handler()
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Log: o.Log, Versao: o.Versao}).Handler()
 		mux.Handle("/mcp", h)
 		mux.Handle("/mcp/", h)
 	}

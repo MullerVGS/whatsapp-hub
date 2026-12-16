@@ -274,6 +274,29 @@ func (g *Gerente) situacao(s *sessao) Situacao {
 	return sit
 }
 
+// Usar roda f com o cliente da conta, se ela está conectada; senão devolve
+// ErrNaoConectado sem chamar f. Um pânico no cliente vira erro e não derruba
+// quem chamou. É por aqui que as tools MCP enviam.
+func (g *Gerente) Usar(contaID string, f func(Cliente) error) error {
+	g.mu.Lock()
+	s, ok := g.sessoes[contaID]
+	g.mu.Unlock()
+	if !ok {
+		return ErrNaoConectado
+	}
+	s.mu.Lock()
+	c := s.cliente
+	s.mu.Unlock()
+	var conectado bool
+	if err := g.protegido(contaID, func() error { conectado = c.Estado().Conectado; return nil }); err != nil {
+		return err
+	}
+	if !conectado {
+		return ErrNaoConectado
+	}
+	return g.protegido(contaID, func() error { return f(c) })
+}
+
 // Parear pede QR e código para o telefone e espera os dois (até EsperaCodigo).
 // O pareamento segue em segundo plano; Situacao mostra o andamento.
 func (g *Gerente) Parear(ctx context.Context, contaID, telefone string) (Situacao, error) {

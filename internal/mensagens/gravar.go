@@ -246,3 +246,46 @@ func ultimoNomeEnviado(ctx context.Context, tx *sql.Tx, chatJID string) string {
 		ORDER BY timestamp DESC LIMIT 1`, chatJID, chatJID).Scan(&nome)
 	return nome
 }
+
+// ChatsDaMensagem devolve os chats que têm uma mensagem com esse ID (o mesmo
+// ID pode aparecer em mais de um chat).
+func (b *Banco) ChatsDaMensagem(ctx context.Context, id string) ([]string, error) {
+	rows, err := b.q.QueryContext(ctx, `SELECT chat_jid FROM messages WHERE id = ? ORDER BY chat_jid`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var l []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		l = append(l, c)
+	}
+	return l, rows.Err()
+}
+
+// AtualizarTexto troca o texto de uma mensagem (edição); ErrNaoEncontrado se não existe.
+func (b *Banco) AtualizarTexto(ctx context.Context, chatJID, id, texto string) error {
+	r, err := b.q.ExecContext(ctx, `UPDATE messages SET content = ? WHERE chat_jid = ? AND id = ?`, texto, chatJID, id)
+	return conferirAfetadas(r, err)
+}
+
+// ApagarMensagem remove a mensagem (apagada para todos); ErrNaoEncontrado se não existe.
+func (b *Banco) ApagarMensagem(ctx context.Context, chatJID, id string) error {
+	r, err := b.q.ExecContext(ctx, `DELETE FROM messages WHERE chat_jid = ? AND id = ?`, chatJID, id)
+	return conferirAfetadas(r, err)
+}
+
+func conferirAfetadas(r sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNaoEncontrado
+	}
+	return nil
+}

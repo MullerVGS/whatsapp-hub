@@ -10,6 +10,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -81,8 +83,28 @@ func Registrar(ctx context.Context, b *mensagens.Banco, a Acao) error {
 	return err
 }
 
+// escritas são as tools que mudam algo no WhatsApp: enviam, reagem, editam
+// ou apagam. read_and_confirm entra porque reage, embora seja anunciada como
+// leitura (decisão do PRD). Tool nova com readOnlyHint=false entra aqui (o
+// teste do MCP confere).
+var escritas = []string{
+	"send_message", "send_file", "react_to_message", "edit_message", "delete_message", "read_and_confirm",
+}
+
+// Escrita diz se a tool muda algo no WhatsApp (filtro "Escritas" do painel).
+func Escrita(tool string) bool { return slices.Contains(escritas, tool) }
+
 // Listar devolve as ações mais recentes primeiro (limite padrão 100, máximo 1000).
 func Listar(ctx context.Context, b *mensagens.Banco, limite int) ([]Acao, error) {
+	return listar(ctx, b, limite, false)
+}
+
+// ListarEscritas é Listar só com as tools de escrita (ver Escrita).
+func ListarEscritas(ctx context.Context, b *mensagens.Banco, limite int) ([]Acao, error) {
+	return listar(ctx, b, limite, true)
+}
+
+func listar(ctx context.Context, b *mensagens.Banco, limite int, soEscritas bool) ([]Acao, error) {
 	db := b.DB()
 	if err := preparar(ctx, db); err != nil {
 		return nil, err
@@ -90,8 +112,15 @@ func Listar(ctx context.Context, b *mensagens.Banco, limite int) ([]Acao, error)
 	if limite <= 0 {
 		limite = 100
 	}
+	where, args := "", []any{}
+	if soEscritas {
+		where = "WHERE tool IN (?" + strings.Repeat(", ?", len(escritas)-1) + ")"
+		for _, t := range escritas {
+			args = append(args, t)
+		}
+	}
 	rows, err := db.QueryContext(ctx, `SELECT em, tool, chat_jid, duracao_ms, sucesso, erro, cliente_id
-		FROM acoes_mcp ORDER BY em DESC, id DESC LIMIT ?`, min(limite, 1000))
+		FROM acoes_mcp `+where+` ORDER BY em DESC, id DESC LIMIT ?`, append(args, min(limite, 1000))...)
 	if err != nil {
 		return nil, err
 	}

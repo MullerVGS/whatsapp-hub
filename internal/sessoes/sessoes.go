@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -44,6 +45,32 @@ type Cliente interface {
 	AoEvento(func(evt any))
 	// Agenda dá o que o store da conta sabe de identidades e nomes.
 	Agenda() Agenda
+
+	// Ações de envio. Use pelo Gerente.Usar, que só entrega o cliente
+	// conectado. O WhatsApp não devolve evento do próprio envio: quem chama
+	// grava o resultado no mensagens.db.
+
+	// EnviarTexto manda um texto ao chat (pessoa por telefone ou LID, ou
+	// grupo) e devolve o ID e o horário do servidor.
+	EnviarTexto(ctx context.Context, para types.JID, texto string) (Enviada, error)
+	// Reagir põe a reação na mensagem id do chat. Reagir de novo substitui e
+	// "" remove a reação da conta. remetente é quem mandou a mensagem (vazio
+	// = a própria conta); num grupo endereçado por LID precisa ser o LID.
+	Reagir(ctx context.Context, chat, remetente types.JID, id, reacao string) error
+	// Editar troca o texto de uma mensagem enviada pela conta.
+	Editar(ctx context.Context, chat types.JID, id, texto string) error
+	// Apagar apaga para todos uma mensagem enviada pela conta.
+	Apagar(ctx context.Context, chat types.JID, id string) error
+	// GrupoPorLID pergunta ao WhatsApp se o grupo endereça os participantes
+	// por LID (então a chave de uma reação leva o LID do remetente).
+	GrupoPorLID(ctx context.Context, grupo types.JID) (bool, error)
+}
+
+// Enviada é o que o WhatsApp devolve de um envio.
+type Enviada struct {
+	ID string
+	// Em é o horário do servidor (o de agora, se ele não informou).
+	Em time.Time
 }
 
 // Agenda é o que o store da conta sabe de identidades: o próprio número, o
@@ -55,6 +82,8 @@ type Agenda interface {
 	Proprio() types.JID
 	// TelefoneDoLID devolve o JID de telefone de um LID, se o mapa já o conhece.
 	TelefoneDoLID(ctx context.Context, lid types.JID) (types.JID, bool)
+	// LIDDoTelefone devolve o LID de um JID de telefone, se o mapa já o conhece.
+	LIDDoTelefone(ctx context.Context, telefone types.JID) (types.JID, bool)
 	// MapaLID devolve o mapa inteiro, do usuário LID ao usuário telefone (só dígitos).
 	MapaLID(ctx context.Context) (map[string]string, error)
 	// Contato devolve os nomes conhecidos de um JID (agenda, comercial, PushName).
@@ -96,6 +125,7 @@ type EventoPareamento struct {
 var (
 	ErrJaPareado        = errors.New("a conta já está pareada")
 	ErrNaoPareado       = errors.New("a conta não está pareada")
+	ErrNaoConectado     = errors.New("a conta não está conectada ao WhatsApp")
 	ErrTelefoneInvalido = errors.New("telefone inválido: use DDI + DDD + número, só dígitos")
 )
 

@@ -16,13 +16,34 @@
   "Texto" "Quando você autorizar um conector, ele aparece aqui e pode ser revogado a qualquer momento.")}}
 </section>
 
-<section class="cartao cartao-lista" aria-labelledby="o-que-fizeram">
-<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "O que fizeram" "Id" "o-que-fizeram")}}</div>
-{{template "vazio" (dict
+<div id="acoes">{{template "acoes" .Dados.Acoes}}</div>
+{{end}}
+
+{{/* acoes: bloco "O que fizeram", trocado pelo htmx nas pílulas (GET /agentes/acoes). Recebe painel.vistaAcoes. */}}
+{{define "acoes"}}<section class="cartao cartao-lista" aria-labelledby="o-que-fizeram">
+<div class="cartao-topo cartao-topo-filtro">
+{{template "titulo-cartao" (dict "Titulo" "O que fizeram" "Id" "o-que-fizeram")}}
+<div class="pilulas" role="group" aria-label="Filtrar ações">
+{{template "pilula" (dict "Texto" "Todas" "Ativa" (not .SoEscritas) "HxGet" "/agentes/acoes" "HxTarget" "#acoes")}}
+{{template "pilula" (dict "Texto" "Escritas" "Ativa" .SoEscritas "HxGet" "/agentes/acoes?so=escritas" "HxTarget" "#acoes")}}
+</div>
+</div>
+{{range .Itens}}<div class="acao" data-tool="{{.Tool}}">
+<span class="acao-hora">{{.Hora}}</span>
+<span class="acao-corpo">
+<code class="acao-tool{{if .Escrita}} acao-escrita{{end}}">{{.Tool}}</code>{{if .Escrita}}<span class="oculto-visual"> (escrita)</span>{{end}}
+<span class="acao-apoio">{{.Quem}}{{with .Chat}} · {{.}}{{end}}</span>
+</span>
+<span class="acao-resultado {{if .Sucesso}}acao-ok{{else}}acao-erro{{end}}">{{if .Sucesso}}ok{{else}}erro{{end}}</span>
+</div>
+{{else}}{{if .SoEscritas}}{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "lista"
+  "Titulo" "Nenhuma escrita registrada"
+  "Texto" "Envios, reações, edições e mensagens apagadas pelos agentes aparecem aqui.")}}{{else}}{{template "vazio" (dict
   "Compacto" true
   "Icone" "lista"
   "Titulo" "Nenhuma ação registrada"
-  "Texto" "Cada chamada de um agente aparece aqui, com a hora e se deu certo.")}}
+  "Texto" "Cada chamada de um agente aparece aqui, com a hora e se deu certo.")}}{{end}}{{end}}
 <p class="cartao-rodape texto-apoio">Sem conteúdo das mensagens: só a ação, a conversa e o resultado.</p>
-</section>
-{{end}}
+</section>{{end}}
