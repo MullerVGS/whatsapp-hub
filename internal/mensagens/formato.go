@@ -64,7 +64,7 @@ func Corpo(m Mensagem, cortar int) string {
 	aviso := ""
 	if n := utf8.RuneCountInString(texto); cortar > 0 && n > cortar {
 		texto = strings.TrimSpace(string([]rune(texto)[:cortar])) + "…"
-		aviso = fmt.Sprintf(" (cortada: %s caracteres; list_messages com with_ids e o id para ler inteira)", milhar(n))
+		aviso = fmt.Sprintf(" (cortada: %s caracteres; get_message_context com o id para ler inteira)", milhar(n))
 	}
 	if m.Midia != nil {
 		midia := "[" + TipoLegivel(m.Midia.Tipo)

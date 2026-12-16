@@ -1,0 +1,102 @@
+// Package mcp serve as tools do hub por MCP em /mcp: Streamable HTTP pelo
+// go-sdk oficial, sem estado de sessão (cada POST vale sozinho, como o
+// ChatGPT usa, abrindo sessão nova e mandando server/discover antes).
+//
+// A conta vem do token OAuth (ticket 18), nunca do endereço nem do
+// Remote-Email. Cada chamada de tool fica no log de ações da conta (pacote
+// acoes).
+//
+// Tools ficam num arquivo por grupo (conversas.go: list_chats e
+// list_messages). Um grupo novo é um arquivo com uma função
+// registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
+// cada tool, mais uma linha em grupos.
+package mcp
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+)
+
+// grupos são os arquivos de tools, na ordem em que aparecem em tools/list.
+var grupos = []func(*Servico, *sdk.Server){
+	registrarConversas,
+}
+
+// Opcoes são as dependências do MCP.
+type Opcoes struct {
+	Mensagens *mensagens.Bancos
+	OAuth     *oauth.Servico
+	Log       *slog.Logger
+	// Versao vai no serverInfo.
+	Versao string
+}
+
+// Servico é o servidor MCP do hub.
+type Servico struct {
+	o   Opcoes
+	srv *sdk.Server
+}
+
+// Novo monta o servidor com todas as tools.
+func Novo(o Opcoes) *Servico {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	if o.Versao == "" {
+		o.Versao = "desconhecida"
+	}
+	s := &Servico{o: o}
+	s.srv = sdk.NewServer(&sdk.Implementation{Name: "whatsapp", Version: o.Versao}, nil)
+	for _, registrar := range grupos {
+		registrar(s, s.srv)
+	}
+	return s
+}
+
+// Handler atende /mcp: exige o token OAuth (401 com WWW-Authenticate sem ele)
+// e passa a conta às tools.
+func (s *Servico) Handler() http.Handler {
+	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s.srv }, &sdk.StreamableHTTPOptions{
+		Stateless: true,
+		// A proteção contra DNS rebinding barra pedidos que chegam por
+		// 127.0.0.1 com outro Host, que é o caso de um newt no mesmo
+		// host. Aqui ela não protege nada: sem o token Bearer, que o
+		// navegador não manda sozinho, o pedido nem chega ao MCP.
+		DisableLocalhostProtection: true,
+	})
+	return s.o.OAuth.Exigir(ponte(h))
+}
+
+// chaveAcesso guarda o oauth.Acesso no TokenInfo que o SDK entrega às tools.
+const chaveAcesso = "acesso"
+
+// ponte leva o Acesso que oauth.Exigir validou para o contexto do SDK: o
+// handler das tools não recebe o contexto da requisição HTTP, só o
+// auth.TokenInfo (em CallToolRequest.Extra).
+func ponte(h http.Handler) http.Handler {
+	return auth.RequireBearerToken(func(_ context.Context, _ string, r *http.Request) (*auth.TokenInfo, error) {
+		a, ok := oauth.AcessoDe(r.Context())
+		if !ok {
+			return nil, auth.ErrInvalidToken
+		}
+		return &auth.TokenInfo{
+			UserID: a.Conta.ID, Scopes: a.Escopos, Expiration: a.ExpiraEm,
+			Extra: map[string]any{chaveAcesso: a},
+		}, nil
+	}, nil)(h)
+}
+
+func acessoDe(req *sdk.CallToolRequest) (oauth.Acesso, bool) {
+	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+		return oauth.Acesso{}, false
+	}
+	a, ok := req.Extra.TokenInfo.Extra[chaveAcesso].(oauth.Acesso)
+	return a, ok
+}

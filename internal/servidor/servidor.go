@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/mcp"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/painel"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -24,6 +26,10 @@ type Opcoes struct {
 	// OAuth atende /authorize, /login, /token, /register, /revoke e
 	// /.well-known/*; nil deixa essas rotas de fora.
 	OAuth *oauth.Servico
+	// Mensagens são os mensagens.db das contas. Com OAuth, liga o MCP em /mcp.
+	Mensagens *mensagens.Bancos
+	// Versao é a revisão do binário, anunciada pelo MCP.
+	Versao string
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -48,6 +54,11 @@ func Novo(o Opcoes) http.Handler {
 	mux.HandleFunc("POST /desparear", p.Desparear)
 	if o.OAuth != nil {
 		o.OAuth.Registrar(mux)
+	}
+	if o.OAuth != nil && o.Mensagens != nil {
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Log: o.Log, Versao: o.Versao}).Handler()
+		mux.Handle("/mcp", h)
+		mux.Handle("/mcp/", h)
 	}
 	return mux
 }

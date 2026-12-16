@@ -31,6 +31,11 @@ type FiltroChats struct {
 	Busca             string
 	IncluirStatus     bool
 	OcultarArquivadas bool
+	SoArquivadas      bool
+	// Tipo: "grupo", "individual" ou "" (os dois).
+	Tipo string
+	// PorNome ordena pelo nome em vez da última mensagem.
+	PorNome bool
 	// Limite padrão 50, máximo 500.
 	Limite, Deslocamento int
 }
@@ -69,18 +74,31 @@ func (b *Banco) ListarChats(ctx context.Context, f FiltroChats) ([]Chat, error) 
 	if f.OcultarArquivadas {
 		where = append(where, "c.archived = 0")
 	}
+	if f.SoArquivadas {
+		where = append(where, "c.archived = 1")
+	}
+	switch f.Tipo {
+	case "grupo":
+		where = append(where, "c.jid LIKE '%@g.us'")
+	case "individual":
+		where = append(where, "c.jid NOT LIKE '%@g.us'")
+	}
 	if s := strings.TrimSpace(f.Busca); s != "" {
 		where = append(where, "(LOWER(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
 		p := "%" + escaparLike(strings.ToLower(s)) + "%"
 		args = append(args, p, p)
 	}
+	ordem := ordemRecentes
+	if f.PorNome {
+		ordem = "LOWER(COALESCE(NULLIF(c.name, ''), c.jid)), c.jid"
+	}
 	args = append(args, limite(f.Limite, 50), max(f.Deslocamento, 0))
-	return b.chats(ctx, strings.Join(where, " AND "), args...)
+	return b.chats(ctx, strings.Join(where, " AND "), ordem, args...)
 }
 
 // Chat devolve um chat pelo JID (ErrNaoEncontrado se a conta não o tem).
 func (b *Banco) Chat(ctx context.Context, jid string) (Chat, error) {
-	l, err := b.chats(ctx, "c.jid = ?", jid, 1, 0)
+	l, err := b.chats(ctx, "c.jid = ?", ordemRecentes, jid, 1, 0)
 	if err != nil {
 		return Chat{}, err
 	}
@@ -90,14 +108,16 @@ func (b *Banco) Chat(ctx context.Context, jid string) (Chat, error) {
 	return l[0], nil
 }
 
-func (b *Banco) chats(ctx context.Context, where string, args ...any) ([]Chat, error) {
+const ordemRecentes = "c.last_message_time IS NULL, c.last_message_time DESC, c.jid"
+
+func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]Chat, error) {
 	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.last_message_time,
 			u.content, u.media_type, u.filename
 		FROM chats c
 		LEFT JOIN messages u ON u.pk = (
 			SELECT pk FROM messages WHERE chat_jid = c.jid ORDER BY timestamp DESC, pk DESC LIMIT 1)
 		WHERE `+where+`
-		ORDER BY c.last_message_time IS NULL, c.last_message_time DESC, c.jid
+		ORDER BY `+ordem+`
 		LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
