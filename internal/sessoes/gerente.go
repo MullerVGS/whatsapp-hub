@@ -107,13 +107,13 @@ func NovoGerente(c *contas.Store, f Fabrica, log *slog.Logger) *Gerente {
 type sessao struct {
 	id, pasta string
 
-	mu         sync.Mutex
-	mudou      chan struct{} // fechado e trocado a cada mudança
-	cliente    Cliente
-	queda      bool
-	deslogado  bool
-	parado     bool // outra conexão assumiu: não reconectar até reiniciar
-	banidaAte  time.Time
+	mu        sync.Mutex
+	mudou     chan struct{} // fechado e trocado a cada mudança
+	cliente   Cliente
+	queda     bool
+	deslogado bool
+	parado    bool // outra conexão assumiu: não reconectar até reiniciar
+	banidaAte time.Time
 	// ban é o último ban temporário, até a próxima conexão.
 	ban        *Ban
 	removida   bool
