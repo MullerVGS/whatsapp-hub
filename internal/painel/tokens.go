@@ -249,7 +249,9 @@ func (p *Painel) RevogarToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Painel) paginaAjustesCom(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao, t vistaTokens) {
-	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{Sessao: v, Tokens: t}})
+	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{
+		Sessao: v, Tokens: t, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")),
+	}})
 }
 
 // urlBase é o endereço público do hub (o HUB_URL do channel), montado do

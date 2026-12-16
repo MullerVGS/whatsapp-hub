@@ -373,6 +373,10 @@ func TestAnotacoesDasAcoes(t *testing.T) {
 		if !an.ReadOnlyHint && !acoes.Escrita(tool.Name) {
 			t.Errorf("%s não é leitura e falta em acoes.Escrita", tool.Name)
 		}
+		// O sentido inverso: escrita anunciada como leitura só a exceção do PRD.
+		if an.ReadOnlyHint && acoes.Escrita(tool.Name) && tool.Name != acoes.LeituraQueReage {
+			t.Errorf("%s está em acoes.Escrita mas é anunciada como leitura", tool.Name)
+		}
 		q, ok := quero[tool.Name]
 		if !ok {
 			continue

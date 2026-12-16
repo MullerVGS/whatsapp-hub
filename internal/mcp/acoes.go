@@ -93,6 +93,7 @@ var (
 	errEditarAlheia   = errors.New("só dá para editar mensagem enviada por esta conta")
 	errApagarAlheia   = errors.New("só dá para apagar para todos mensagem enviada por esta conta")
 	errRemetenteVazio = errors.New("não sei quem mandou esta mensagem no grupo; não dá para reagir")
+	errDesconectada   = errors.New("a conta não está conectada ao WhatsApp agora; confira o painel e tente de novo")
 )
 
 // usar roda f com o cliente conectado da conta, traduzindo os erros de envio
@@ -109,7 +110,7 @@ func (s *Servico) usar(ctx context.Context, c *Chamada, acao string, f func(sess
 		s.o.Eventos.Sessao(ctx, c.Conta.ID, eventos.Limite463)
 		return errors.New("o WhatsApp recusou com o erro 463 (limite de contatos novos); espere antes de enviar de novo")
 	case errors.Is(err, sessoes.ErrNaoConectado):
-		return errors.New("a conta não está conectada ao WhatsApp agora; confira o painel e tente de novo")
+		return errDesconectada
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return fmt.Errorf("o WhatsApp não respondeu a tempo ao %s", acao)
 	case errFixo(err):

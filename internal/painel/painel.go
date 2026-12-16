@@ -53,6 +53,8 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
+	mux.HandleFunc("GET /ajustes/confirmacao", p.OutrosConfirmacao)
+	mux.HandleFunc("POST /ajustes/confirmacao", p.MarcarConfirmacao)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
 	mux.HandleFunc("POST /desparear", p.Desparear)
@@ -142,8 +144,9 @@ type dadosInicio struct {
 }
 
 type dadosAjustes struct {
-	Sessao vistaSessao
-	Tokens vistaTokens
+	Sessao      vistaSessao
+	Confirmacao vistaConfirmacao
+	Tokens      vistaTokens
 }
 
 type dadosAgentes struct {

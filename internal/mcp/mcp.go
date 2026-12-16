@@ -10,7 +10,8 @@
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
 // citações; acoes.go: send_message, react_to_message, edit_message e
 // delete_message; novas.go: get_new_messages; arquivos.go: get_media,
-// send_file e create_upload_url). Um grupo novo é um arquivo com uma função
+// send_file e create_upload_url; confirmar.go: read_and_confirm). Um grupo novo
+// é um arquivo com uma função
 // registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
 // cada tool, mais uma linha em grupos.
 package mcp
@@ -19,6 +20,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,6 +40,7 @@ var grupos = []func(*Servico, *sdk.Server){
 	registrarAcoes,
 	registrarNovas,
 	registrarArquivos,
+	registrarConfirmar,
 }
 
 // Opcoes são as dependências do MCP.
@@ -62,6 +65,8 @@ type Opcoes struct {
 type Servico struct {
 	o   Opcoes
 	srv *sdk.Server
+	// travas serializa o read_and_confirm por conta+chat.
+	travas sync.Map // string → *sync.Mutex
 }
 
 // Novo monta o servidor com todas as tools.
