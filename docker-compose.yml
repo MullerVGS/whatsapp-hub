@@ -1,0 +1,26 @@
+# Um container para todas as contas. O Pangolin (newt) alcança o serviço pelo
+# nome do container na admin_network; nenhuma porta é publicada no host.
+services:
+  hub:
+    build:
+      context: .
+      args:
+        REVISION: ${REVISION:-desconhecida}
+    image: whatsapp-hub:latest
+    container_name: ${HUB_CONTAINER:-whatsapp-hub}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - dados:/data
+    networks:
+      - admin_network
+    mem_limit: 1g
+
+volumes:
+  dados:
+
+networks:
+  admin_network:
+    external: true

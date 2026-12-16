@@ -1,0 +1,6 @@
+/whatsapp-hub
+/dados/
+.env
+*.db
+*.db-wal
+*.db-shm
