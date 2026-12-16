@@ -8,4 +8,6 @@ DATA_DIR=./dados ADDR=127.0.0.1:8080 go run ./cmd/whatsapp-hub
 docker compose build
 ```
 
+O painel (templates, CSS e htmx embutidos, sem build) está descrito em `AGENTS.md`, seção Painel.
+
 Documentação de produto em `pessoal/.scratch/whatsapp-hub/`; regras para agentes em `AGENTS.md`.

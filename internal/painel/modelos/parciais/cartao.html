@@ -1,0 +1,7 @@
+{{/* cartao: cartão simples de título, texto e uma ação. Chaves: Titulo, Texto, Acao (dict do parcial botao, opcional), Id.
+   Para conteúdo livre, escreva <section class="cartao"> e use titulo-cartao dentro. */}}
+{{define "cartao"}}<section class="cartao"{{with .Id}} aria-labelledby="{{.}}"{{end}}>
+{{template "titulo-cartao" (dict "Titulo" .Titulo "Id" .Id)}}
+{{with .Texto}}<p class="texto-apoio">{{.}}</p>{{end}}
+{{with .Acao}}<div class="cartao-acoes">{{template "botao" .}}</div>{{end}}
+</section>{{end}}

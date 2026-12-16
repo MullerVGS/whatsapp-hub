@@ -1,0 +1,18 @@
+{{define "conteudo"}}
+{{template "cabecalho-conta" .Conta}}
+
+<section class="cartao" aria-labelledby="estado-numero">
+{{template "estado" (dict "Tipo" "neutro" "Texto" "Nenhum número pareado" "Grande" true "Id" "estado-numero")}}
+<p class="texto-corpo">Pareie o seu WhatsApp para que os agentes que você autorizar leiam e respondam por você. O celular continua sendo o principal.</p>
+<div class="cartao-acoes">{{template "botao" (dict "Texto" "Parear número" "Tipo" "primario" "Href" "/parear" "Largo" true)}}</div>
+</section>
+
+<section class="cartao" aria-labelledby="como-funciona">
+{{template "titulo-cartao" (dict "Titulo" "Como funciona" "Id" "como-funciona")}}
+<ol class="passos">
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Pareie o número</span><span class="texto-apoio">Você recebe um código e digita no celular, em Dispositivos conectados.</span></span></li>
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Conecte um agente</span><span class="texto-apoio">Em <a href="/agentes">Agentes</a> está o endereço para adicionar no Claude ou no ChatGPT.</span></span></li>
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Escolha o que ele pode confirmar</span><span class="texto-apoio">Em <a href="/ajustes">Ajustes</a> você marca as conversas de confirmação automática.</span></span></li>
+</ol>
+</section>
+{{end}}

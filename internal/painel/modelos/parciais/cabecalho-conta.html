@@ -1,0 +1,8 @@
+{{/* cabecalho-conta: e-mail da conta com a inicial. Argumento: a contas.Conta. */}}
+{{define "cabecalho-conta"}}<header class="cabecalho-conta">
+<div class="cabecalho-conta-texto">
+<span class="cabecalho-conta-rotulo">Conta</span>
+<span class="cabecalho-conta-email">{{.Email}}</span>
+</div>
+<span class="avatar" aria-hidden="true">{{inicial .Email}}</span>
+</header>{{end}}

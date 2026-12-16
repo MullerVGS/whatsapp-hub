@@ -1,0 +1,8 @@
+{{/* linha: linha de lista dentro de um .cartao-lista. Chaves: Titulo, Apoio, Lateral (texto à direita), Href (vira link). */}}
+{{define "linha"}}{{if .Href}}<a class="linha" href="{{.Href}}">{{else}}<div class="linha">{{end}}
+<span class="linha-corpo">
+<span class="linha-titulo">{{.Titulo}}</span>
+{{with .Apoio}}<span class="linha-apoio">{{.}}</span>{{end}}
+</span>
+{{with .Lateral}}<span class="linha-lateral">{{.}}</span>{{end}}
+{{if .Href}}</a>{{else}}</div>{{end}}{{end}}

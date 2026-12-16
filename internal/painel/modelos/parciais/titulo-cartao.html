@@ -1,0 +1,5 @@
+{{/* titulo-cartao: cabeçalho de um cartão (h2). Chaves: Titulo, Apoio (opcional, à direita), Id (opcional, para aria-labelledby). */}}
+{{define "titulo-cartao"}}<div class="titulo-cartao">
+<h2{{with .Id}} id="{{.}}"{{end}}>{{.Titulo}}</h2>
+{{with .Apoio}}<span class="titulo-cartao-apoio">{{.}}</span>{{end}}
+</div>{{end}}

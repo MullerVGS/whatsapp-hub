@@ -1,0 +1,7 @@
+{{/* estado: ponto colorido + texto. Chaves: Tipo "ok" | "aviso" | "perigo" | "neutro" (padrão); Texto;
+   Grande (vira o h1 da tela, como "Conectado" no Início); Id. */}}
+{{define "estado"}}{{if .Grande -}}
+<h1 class="estado estado-grande estado-{{or .Tipo "neutro"}}"{{with .Id}} id="{{.}}"{{end}}><span class="ponto" aria-hidden="true"></span>{{.Texto}}</h1>
+{{- else -}}
+<p class="estado estado-{{or .Tipo "neutro"}}"{{with .Id}} id="{{.}}"{{end}}><span class="ponto" aria-hidden="true"></span>{{.Texto}}</p>
+{{- end}}{{end}}

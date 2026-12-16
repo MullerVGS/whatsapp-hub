@@ -13,10 +13,30 @@ Serviço Go único que liga contas de WhatsApp aos agentes por MCP: várias cont
 - Local: `DATA_DIR=./dados ADDR=127.0.0.1:8080 go run ./cmd/whatsapp-hub` e `curl -H 'Remote-Email: voce@exemplo.com' 127.0.0.1:8080/`.
 - Imagem: `docker compose build`. Em produção o compose sobe na `admin_network` sem porta publicada.
 
+## Painel
+
+Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framework CSS, sem CDN além das fontes do Google com fallback de sistema).
+
+- `estaticos/`: `tokens.css` (única fonte de cor, tipo, raio e medida), `painel.css` (componentes), `painel.js` (botão de copiar), `htmx.min.js` 2.0.11 do npm (`htmx.org`, licença 0BSD em `htmx.LICENSE`; sha256 conferido em `servidor/painel_test.go`). Servidos em `/estaticos/<arquivo>?v=<hash>`; no template use `{{estatico "painel.css"}}`.
+- `modelos/base.html`: layout (coluna central de `--largura-max`, barra de baixo). Recebe `painel.Pagina{Titulo, Secao, Conta, Dados}`; `Secao` (`SecaoInicio`, `SecaoMensagens`, `SecaoAgentes`, `SecaoAjustes`) marca a barra, vazia esconde a barra.
+- `modelos/parciais/`: um arquivo por parcial, com as chaves no comentário do topo. Argumentos por `dict`: `{{template "botao" (dict "Texto" "Parear número" "Tipo" "primario" "Href" "/parear")}}`.
+  - `cabecalho-secao` (h1 da tela), `cabecalho-conta`, `titulo-cartao` (h2), `cartao`, `linha`, `botao` (primario/secundario/perigo, `<a>` ou `<button>` com `hx-*`), `campo`, `toggle`, `pilula`, `aviso` (ambar/vermelho), `estado` (ponto ok/aviso/perigo/neutro; `Grande` vira o h1), `copiar` e `botao-copiar` (`data-copiar="<valor>"`; o JS mostra "Copiado"), `vazio` (estado vazio; `Compacto` dentro de lista), `icone` (SVG de traço: inicio, mensagens, agentes, ajustes, busca, alerta, celular, chave, lista, check, seta), `barra`.
+  - Contêineres são classes: `.cartao`, `.cartao-lista` (com `.cartao-topo`/`.cartao-rodape` e linhas de borda a borda), `.cartao-acoes`, `.dados`/`.dado` (pares rótulo/valor em `<dl>`), `.passos`, `.pilulas`, `.campo-linha`, `.texto-apoio`, `.texto-corpo`, `.oculto-visual`.
+- Rotas: `Painel.Registrar(mux)` põe `/`, `/mensagens`, `/agentes`, `/ajustes` e `/estaticos/`. `/parear` é o nome reservado para o pareamento (ticket 03); o Início já aponta para lá.
+
+### Tela nova
+
+1. `modelos/telas/<nome>.html` com `{{define "conteudo"}}…{{end}}` (opcional: `{{define "cabeca"}}` para algo no `<head>`, e blocos nomeados que o htmx troca sozinhos).
+2. Handler no pacote `painel`: `c, ok := p.conta(w, r)` (401 sem `Remote-Email`, cria a conta no primeiro acesso) e `p.renderizar(w, "<nome>", Pagina{Titulo: "…", Secao: SecaoX, Conta: c, Dados: …})`. Resposta parcial do htmx: `p.fragmento(w, "<nome>", "<bloco>", dados)`.
+3. Rota em `Registrar`. Teste pela borda em `internal/servidor`.
+4. Valor visual novo vira token em `tokens.css`: `TestEstiloSemLiterais` recusa cor literal em templates, CSS e JS, e tamanho de fonte literal no CSS. Estados vazios dizem que não há dados; nada de exemplo falso.
+5. Para conferir parciais no navegador: `PAINEL_CATALOGO=/tmp/catalogo.html go test ./internal/painel -run TestParciais` grava uma página com todos.
+
 ## Regras
 
 - **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`); verifique o que as rotas devolvem, não o detalhe interno.
 - **`Remote-Email` só é confiável nas rotas atrás do SSO** (painel, `/authorize`, `/login`). Rota com bypass na borda (`/mcp`, `/token`, `/register`, `/revoke`, `/.well-known/*`, `/saude`, `/arquivos/*`) nunca lê esse cabeçalho.
 - **Logs e métricas sem conteúdo de mensagem.**
 - Páginas sem login não citam WhatsApp.
+- Painel acessível: `<button>`/`<a href>`/`<label>`, contraste 4.5:1, alvos de 44 px, ícone em SVG de traço (nunca emoji).
 - PT-BR em textos, commits e comentários; identificadores conforme o código. Commit sem trailers.

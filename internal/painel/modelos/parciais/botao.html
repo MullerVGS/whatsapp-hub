@@ -1,0 +1,11 @@
+{{/* botao: Texto; Tipo "primario" | "secundario" (padrão) | "perigo"; Href (vira <a>); Largo; Icone;
+   para <button>: Type ("button" padrão, "submit"), Nome, Valor, Id, Desativado, HxGet, HxPost, HxTarget, HxSwap, HxConfirm. */}}
+{{define "botao"}}{{if .Href -}}
+<a class="botao botao-{{or .Tipo "secundario"}}{{if .Largo}} botao-largo{{end}}" href="{{.Href}}"{{with .Id}} id="{{.}}"{{end}}>{{with .Icone}}{{template "icone" .}}{{end}}{{.Texto}}</a>
+{{- else -}}
+<button class="botao botao-{{or .Tipo "secundario"}}{{if .Largo}} botao-largo{{end}}" type="{{or .Type "button"}}"
+{{- with .Id}} id="{{.}}"{{end}}{{with .Nome}} name="{{.}}"{{end}}{{with .Valor}} value="{{.}}"{{end}}
+{{- with .HxGet}} hx-get="{{.}}"{{end}}{{with .HxPost}} hx-post="{{.}}"{{end}}{{with .HxTarget}} hx-target="{{.}}"{{end}}
+{{- with .HxSwap}} hx-swap="{{.}}"{{end}}{{with .HxConfirm}} hx-confirm="{{.}}"{{end}}{{if .Desativado}} disabled{{end}}>
+{{- with .Icone}}{{template "icone" .}}{{end}}{{.Texto}}</button>
+{{- end}}{{end}}

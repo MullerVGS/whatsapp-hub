@@ -1,0 +1,10 @@
+{{/* campo: rótulo + entrada. Chaves: Id, Nome, Rotulo, Tipo ("text" padrão), Valor, Placeholder, Ajuda,
+   RotuloOculto (rótulo só para leitor de tela), InputMode, Autocomplete, Obrigatorio. */}}
+{{define "campo"}}<div class="campo">
+<label class="{{if .RotuloOculto}}oculto-visual{{else}}campo-rotulo{{end}}" for="{{.Id}}">{{.Rotulo}}</label>
+<input class="campo-entrada" id="{{.Id}}" name="{{or .Nome .Id}}" type="{{or .Tipo "text"}}"
+{{- with .Valor}} value="{{.}}"{{end}}{{with .Placeholder}} placeholder="{{.}}"{{end}}
+{{- with .InputMode}} inputmode="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}
+{{- if .Obrigatorio}} required{{end}}{{with .Ajuda}} aria-describedby="{{$.Id}}-ajuda"{{end}}>
+{{with .Ajuda}}<p class="campo-ajuda" id="{{$.Id}}-ajuda">{{.}}</p>{{end}}
+</div>{{end}}

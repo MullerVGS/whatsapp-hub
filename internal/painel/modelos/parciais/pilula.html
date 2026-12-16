@@ -1,0 +1,9 @@
+{{/* pilula: filtro. Dentro de <div class="pilulas">. Chaves: Texto, Ativa; Href (link com aria-current)
+   ou, para <button> com aria-pressed: Nome, Valor, HxGet, HxTarget. */}}
+{{define "pilula"}}{{if .Href -}}
+<a class="pilula" href="{{.Href}}"{{if .Ativa}} aria-current="page"{{end}}>{{.Texto}}</a>
+{{- else -}}
+<button class="pilula" type="button" aria-pressed="{{if .Ativa}}true{{else}}false{{end}}"
+{{- with .Nome}} name="{{.}}"{{end}}{{with .Valor}} value="{{.}}"{{end}}
+{{- with .HxGet}} hx-get="{{.}}"{{end}}{{with .HxTarget}} hx-target="{{.}}"{{end}}>{{.Texto}}</button>
+{{- end}}{{end}}

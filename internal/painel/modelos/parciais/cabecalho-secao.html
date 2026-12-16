@@ -1,0 +1,5 @@
+{{/* cabecalho-secao: título da tela (h1). Chaves: Titulo, Apoio (texto curto à direita, opcional). */}}
+{{define "cabecalho-secao"}}<header class="cabecalho-secao">
+<h1>{{.Titulo}}</h1>
+{{with .Apoio}}<span class="cabecalho-secao-apoio">{{.}}</span>{{end}}
+</header>{{end}}

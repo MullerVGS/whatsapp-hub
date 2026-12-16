@@ -74,7 +74,7 @@ func TestSaude(t *testing.T) {
 func TestPrimeiroAcessoCriaContaESegundoReaproveita(t *testing.T) {
 	a := subir(t)
 	st, corpo := a.get(t, "/", "a@x.com")
-	if st != http.StatusOK || !strings.Contains(corpo, "a@x.com") || !strings.Contains(corpo, "nenhum número pareado") {
+	if st != http.StatusOK || !strings.Contains(corpo, "a@x.com") || !strings.Contains(strings.ToLower(corpo), "nenhum número pareado") {
 		t.Fatalf("primeiro acesso: %d %q", st, corpo)
 	}
 	if n := len(a.pastasDeConta(t)); n != 1 {

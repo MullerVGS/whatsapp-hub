@@ -1,0 +1,27 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+<title>{{.Titulo}} · WhatsApp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="{{estatico "tokens.css"}}">
+<link rel="stylesheet" href="{{estatico "painel.css"}}">
+<script src="{{estatico "htmx.min.js"}}" defer></script>
+<script src="{{estatico "painel.js"}}" defer></script>
+{{block "cabeca" .}}{{end}}
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<main id="conteudo" class="pagina">
+{{block "conteudo" .}}{{end}}
+</main>
+{{if .Secao}}{{template "barra" .Secao}}{{end}}
+<p id="anuncio" class="oculto-visual" aria-live="polite"></p>
+</body>
+</html>
+{{end}}
