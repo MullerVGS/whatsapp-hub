@@ -9,6 +9,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mcp"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/metricas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/painel"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -34,6 +35,10 @@ type Opcoes struct {
 	OAuth *oauth.Servico
 	// Versao é a revisão do binário, anunciada pelo MCP.
 	Versao string
+	// Metricas serve /metrics (só pela rede interna) e mede rotas, sessões e
+	// tools. Quem passa Gerente passa também as métricas já ligadas a ele
+	// (Metricas.Ligar antes de Iniciar); se nil, o servidor cria e liga.
+	Metricas *metricas.Metricas
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -48,6 +53,10 @@ func Novo(o Opcoes) http.Handler {
 		o.Gerente = sessoes.NovoGerente(o.Contas, o.Sessoes, o.Log)
 		ingestao.Novo(o.Mensagens, o.Log).Ligar(o.Gerente)
 	}
+	if o.Metricas == nil {
+		o.Metricas = metricas.Novo(metricas.Opcoes{Contas: o.Contas, Bancos: o.Mensagens, Versao: o.Versao, Log: o.Log})
+		o.Metricas.Ligar(o.Gerente)
+	}
 	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Log: o.Log}
 
 	mux := http.NewServeMux()
@@ -55,14 +64,15 @@ func Novo(o Opcoes) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.Handle("GET /metrics", o.Metricas.Handler())
 	p.Registrar(mux)
 	if o.OAuth != nil {
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {
-		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Log: o.Log, Versao: o.Versao}).Handler()
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Metricas: o.Metricas, Log: o.Log, Versao: o.Versao}).Handler()
 		mux.Handle("/mcp", h)
 		mux.Handle("/mcp/", h)
 	}
-	return mux
+	return o.Metricas.Medir(mux)
 }

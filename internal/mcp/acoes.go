@@ -115,6 +115,21 @@ func (s *Servico) usar(ctx context.Context, c *Chamada, acao string, f func(sess
 	return fmt.Errorf("o WhatsApp não completou o %s; tente de novo", acao)
 }
 
+// contarEnvio leva às métricas o resultado da chamada ao WhatsApp (acao:
+// texto, midia, reacao, edicao ou apagar). LID com telefone conhecido é
+// classificado pela conversa do telefone, que é como o mensagens.db guarda.
+func (s *Servico) contarEnvio(ctx context.Context, c *Chamada, cli sessoes.Cliente, acao string, chat types.JID, err error) {
+	if s.o.Metricas == nil {
+		return
+	}
+	if chat.Server == types.HiddenUserServer {
+		if tel, ok := cli.Agenda().TelefoneDoLID(ctx, chat); ok {
+			chat = tel
+		}
+	}
+	s.o.Metricas.Envio(context.WithoutCancel(ctx), c.Conta.ID, acao, c.Banco, chat, err)
+}
+
 // errFixo diz se o erro já é um texto nosso, sem argumentos.
 func errFixo(err error) bool {
 	_, ok := errors.AsType[erroAcao](err)
@@ -139,6 +154,7 @@ func (s *Servico) sendMessage(ctx context.Context, c *Chamada, in argsSendMessag
 	err = s.usar(ctx, c, "envio", func(cli sessoes.Cliente) error {
 		var err error
 		enviada, err = cli.EnviarTexto(ctx, para, in.Message)
+		s.contarEnvio(ctx, c, cli, "texto", para, err)
 		if err != nil {
 			return err
 		}
@@ -239,7 +255,9 @@ func (s *Servico) reagir(ctx context.Context, c *Chamada, m mensagens.Mensagem, 
 		if err != nil {
 			return erroAcao{err}
 		}
-		return cli.Reagir(ctx, chat, remetente, m.ID, reacao)
+		err = cli.Reagir(ctx, chat, remetente, m.ID, reacao)
+		s.contarEnvio(ctx, c, cli, "reacao", chat, err)
+		return err
 	})
 }
 
@@ -287,7 +305,9 @@ func (s *Servico) editMessage(ctx context.Context, c *Chamada, in argsEdit) (*sd
 		return nil, fmt.Errorf("o WhatsApp só permite editar nos primeiros 15 minutos (enviada há %s)", idadeLegivel(idade))
 	}
 	if err := s.usar(ctx, c, "envio da edição", func(cli sessoes.Cliente) error {
-		return cli.Editar(ctx, chat, m.ID, in.Message)
+		err := cli.Editar(ctx, chat, m.ID, in.Message)
+		s.contarEnvio(ctx, c, cli, "edicao", chat, err)
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -310,7 +330,9 @@ func (s *Servico) deleteMessage(ctx context.Context, c *Chamada, in argsDelete) 
 		return nil, fmt.Errorf("o WhatsApp só permite apagar para todos por cerca de 2 dias (enviada há %s)", idadeLegivel(idade))
 	}
 	if err := s.usar(ctx, c, "pedido para apagar", func(cli sessoes.Cliente) error {
-		return cli.Apagar(ctx, chat, m.ID)
+		err := cli.Apagar(ctx, chat, m.ID)
+		s.contarEnvio(ctx, c, cli, "apagar", chat, err)
+		return err
 	}); err != nil {
 		return nil, err
 	}

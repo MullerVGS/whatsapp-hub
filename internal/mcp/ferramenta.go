@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -77,6 +78,7 @@ func adicionar[In any](s *Servico, srv *sdk.Server, f Ferramenta[In]) {
 		}
 		p.Enum = l
 	}
+	s.o.Metricas.PrepararTool(f.Nome)
 	tool := &sdk.Tool{Name: f.Nome, Description: f.Descricao, Annotations: f.Anotacoes, InputSchema: esquema}
 	sdk.AddTool(srv, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
 		res, err := s.rodar(ctx, req, f.Nome, func(c *Chamada) (*sdk.CallToolResult, error) { return f.Rodar(ctx, c, in) })
@@ -112,8 +114,23 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 		if e := acoes.Registrar(context.WithoutCancel(ctx), b, acao); e != nil {
 			s.o.Log.Error("mcp: log de ações", "conta", a.Conta.ID, "erro", e)
 		}
+		s.o.Metricas.Tool(a.Conta.ID, nome, err == nil, d, caracteres(res))
 		s.o.Log.Info("mcp: tool", "tool", nome, "conta", a.Conta.ID, "cliente", c.ClienteID,
 			"ms", d.Milliseconds(), "sucesso", err == nil)
 	}()
 	return f(c)
+}
+
+// caracteres é o tamanho do texto da resposta.
+func caracteres(res *sdk.CallToolResult) int {
+	if res == nil {
+		return 0
+	}
+	n := 0
+	for _, c := range res.Content {
+		if t, ok := c.(*sdk.TextContent); ok {
+			n += utf8.RuneCountInString(t.Text)
+		}
+	}
+	return n
 }

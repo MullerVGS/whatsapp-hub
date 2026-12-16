@@ -20,6 +20,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/importar"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/metricas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -105,6 +106,8 @@ func serve() error {
 
 	gerente := sessoes.NovoGerente(store, sessoes.FabricaWhatsmeow(log), log)
 	ing.Ligar(gerente)
+	met := metricas.Novo(metricas.Opcoes{Contas: store, Bancos: bancos, Backup: bk.Estado, Versao: revisao, Log: log})
+	met.Ligar(gerente)
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
 		return err
@@ -119,7 +122,7 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: servidor.Novo(servidor.Opcoes{
-			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Versao: revisao,
+			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Versao: revisao, Metricas: met,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

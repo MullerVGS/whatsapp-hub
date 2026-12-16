@@ -20,6 +20,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/metricas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -69,6 +70,7 @@ func (p *Painel) conta(w http.ResponseWriter, r *http.Request) (contas.Conta, bo
 		http.Error(w, "Erro interno.", http.StatusInternalServerError)
 		return contas.Conta{}, false
 	}
+	metricas.MarcarConta(r.Context(), c.ID)
 	return c, true
 }
 
