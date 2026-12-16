@@ -21,6 +21,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -100,16 +101,27 @@ func serve() error {
 
 	bancos := mensagens.NovosBancos(store.Pasta)
 	defer bancos.Fechar()
+	eventosLog := registro.Novo(bancos, registro.Opcoes{Log: log})
 	ing := ingestao.Novo(bancos, log)
+	ing.Registro = eventosLog
 	defer ing.Parar()
 
 	gerente := sessoes.NovoGerente(store, sessoes.FabricaWhatsmeow(log), log)
 	ing.Ligar(gerente)
+	eventosLog.Ligar(gerente)
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
 		return err
 	}
 	go ing.Rodar(ctx, ingestao.ReconciliarACada)
+	go eventosLog.Rodar(ctx, time.Hour, func(ctx context.Context) ([]string, error) {
+		l, err := store.Listar(ctx)
+		ids := make([]string, len(l))
+		for i, c := range l {
+			ids[i] = c.ID
+		}
+		return ids, err
+	})
 	if horario != nil {
 		go bk.Agendar(ctx, *horario)
 	} else {
@@ -119,7 +131,7 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: servidor.Novo(servidor.Opcoes{
-			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Versao: revisao,
+			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Eventos: eventosLog, Versao: revisao,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

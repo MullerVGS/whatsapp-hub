@@ -19,6 +19,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -54,6 +55,12 @@ type registroTeste struct {
 func (r *registroTeste) MensagemAoVivo(_ context.Context, contaID string, m mensagens.Mensagem) {
 	r.mu.Lock()
 	r.ids = append(r.ids, contaID+"/"+m.ID)
+	r.mu.Unlock()
+}
+
+func (r *registroTeste) MudancaAoVivo(_ context.Context, contaID string, md registro.Mudanca) {
+	r.mu.Lock()
+	r.ids = append(r.ids, contaID+"/"+string(md.Tipo)+"/"+md.MessageID)
 	r.mu.Unlock()
 }
 

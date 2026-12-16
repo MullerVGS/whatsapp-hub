@@ -9,8 +9,8 @@ import (
 )
 
 // desembrulhar tira os envelopes que escondem o conteúdo: enviada por outro
-// aparelho, efêmera, view once e documento com legenda. As mensagens ao vivo
-// já chegam quase todas abertas pelo whatsmeow; as do histórico, não.
+// aparelho, efêmera, view once, documento com legenda e edição. As mensagens
+// ao vivo já chegam quase todas abertas pelo whatsmeow; as do histórico, não.
 func desembrulhar(msg *waE2E.Message) *waE2E.Message {
 	for range 8 {
 		var dentro *waE2E.Message
@@ -27,6 +27,8 @@ func desembrulhar(msg *waE2E.Message) *waE2E.Message {
 			dentro = msg.GetViewOnceMessageV2Extension().GetMessage()
 		case msg.GetDocumentWithCaptionMessage().GetMessage() != nil:
 			dentro = msg.GetDocumentWithCaptionMessage().GetMessage()
+		case msg.GetEditedMessage().GetMessage() != nil:
+			dentro = msg.GetEditedMessage().GetMessage()
 		default:
 			return msg
 		}

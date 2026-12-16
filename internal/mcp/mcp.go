@@ -9,7 +9,7 @@
 // Tools ficam num arquivo por grupo (conversas.go: list_chats e
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
 // citações; acoes.go: send_message, react_to_message, edit_message e
-// delete_message). Um grupo novo é um arquivo com uma função
+// delete_message; novas.go: get_new_messages). Um grupo novo é um arquivo com uma função
 // registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
 // cada tool, mais uma linha em grupos.
 package mcp
@@ -24,6 +24,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -32,6 +33,7 @@ var grupos = []func(*Servico, *sdk.Server){
 	registrarConversas,
 	registrarLeitura,
 	registrarAcoes,
+	registrarNovas,
 }
 
 // Opcoes são as dependências do MCP.
@@ -40,6 +42,9 @@ type Opcoes struct {
 	OAuth     *oauth.Servico
 	// Sessoes dá o cliente conectado de cada conta às tools que enviam.
 	Sessoes *sessoes.Gerente
+	// Eventos é o log de eventos: as ações gravam nele e get_new_messages
+	// lê dele. Se nil, o MCP abre um sobre Mensagens.
+	Eventos *registro.Log
 	Log     *slog.Logger
 	// Versao vai no serverInfo.
 	Versao string
@@ -55,6 +60,9 @@ type Servico struct {
 func Novo(o Opcoes) *Servico {
 	if o.Log == nil {
 		o.Log = slog.Default()
+	}
+	if o.Eventos == nil {
+		o.Eventos = registro.Novo(o.Mensagens, registro.Opcoes{Log: o.Log})
 	}
 	if o.Versao == "" {
 		o.Versao = "desconhecida"
