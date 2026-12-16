@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mcp"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -19,15 +20,18 @@ type Opcoes struct {
 	// Sessoes cria o cliente de WhatsApp de cada conta (o falso nos testes).
 	// Só é usada quando Gerente é nil.
 	Sessoes sessoes.Fabrica
-	// Gerente mantém as sessões. Quem o cria cuida de Iniciar e Parar; se nil,
-	// o servidor cria um com Sessoes, sem subir as contas já pareadas.
+	// Gerente mantém as sessões. Quem o cria cuida de Iniciar e Parar e liga
+	// a ingestão (ingestao.Novo(Mensagens, …).Ligar) antes de Iniciar; se nil,
+	// o servidor cria um com Sessoes, já com a ingestão, sem subir as contas
+	// já pareadas.
 	Gerente *sessoes.Gerente
-	Log     *slog.Logger
+	// Mensagens dá o mensagens.db de cada conta; se nil, o servidor abre os
+	// bancos na pasta de cada conta. Com OAuth, também serve o MCP em /mcp.
+	Mensagens *mensagens.Bancos
+	Log       *slog.Logger
 	// OAuth atende /authorize, /login, /token, /register, /revoke e
 	// /.well-known/*; nil deixa essas rotas de fora.
 	OAuth *oauth.Servico
-	// Mensagens são os mensagens.db das contas. Com OAuth, liga o MCP em /mcp.
-	Mensagens *mensagens.Bancos
 	// Versao é a revisão do binário, anunciada pelo MCP.
 	Versao string
 }
@@ -37,10 +41,14 @@ func Novo(o Opcoes) http.Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	if o.Mensagens == nil {
+		o.Mensagens = mensagens.NovosBancos(o.Contas.Pasta)
+	}
 	if o.Gerente == nil {
 		o.Gerente = sessoes.NovoGerente(o.Contas, o.Sessoes, o.Log)
+		ingestao.Novo(o.Mensagens, o.Log).Ligar(o.Gerente)
 	}
-	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Log: o.Log}
+	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, Log: o.Log}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saude", func(w http.ResponseWriter, r *http.Request) {

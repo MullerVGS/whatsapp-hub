@@ -19,6 +19,7 @@ import (
 	"net/url"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -29,7 +30,9 @@ const CabecalhoEmail = "Remote-Email"
 type Painel struct {
 	Contas  *contas.Store
 	Sessoes *sessoes.Gerente
-	Log     *slog.Logger
+	// Bancos dá o mensagens.db de cada conta (bloco Mensagens).
+	Bancos *mensagens.Bancos
+	Log    *slog.Logger
 }
 
 // Registrar põe as rotas do painel e dos estáticos no mux.
@@ -37,6 +40,7 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.Handle("GET /estaticos/", Estaticos())
 	mux.HandleFunc("GET /{$}", p.Inicio)
 	mux.HandleFunc("GET /mensagens", p.Mensagens)
+	mux.HandleFunc("GET /mensagens/conversa", p.Conversa)
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
 	mux.HandleFunc("GET /sessao", p.Sessao)
@@ -140,15 +144,6 @@ func (p *Painel) Inicio(w http.ResponseWriter, r *http.Request) {
 
 func (p *Painel) paginaInicio(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
 	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c, Dados: dadosInicio{Sessao: v, URLMCP: urlMCP(r)}})
-}
-
-// Mensagens lista as conversas (vazia até haver consulta no painel).
-func (p *Painel) Mensagens(w http.ResponseWriter, r *http.Request) {
-	c, ok := p.conta(w, r)
-	if !ok {
-		return
-	}
-	p.renderizar(w, "mensagens", Pagina{Titulo: "Mensagens", Secao: SecaoMensagens, Conta: c})
 }
 
 // Agentes mostra como conectar um agente, quem tem acesso e o que fizeram.

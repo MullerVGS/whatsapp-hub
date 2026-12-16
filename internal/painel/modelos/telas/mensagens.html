@@ -1,11 +1,68 @@
-{{define "conteudo"}}
-{{template "cabecalho-secao" (dict "Titulo" "Mensagens" "Apoio" "só leitura")}}
+{{define "conteudo"}}{{with .Dados}}
+{{template "cabecalho-secao" (dict "Titulo" (or (and .Buscando "Buscar") "Mensagens") "Apoio" "só leitura")}}
 
+<form class="busca" role="search" method="get" action="/mensagens">
+<label class="oculto-visual" for="busca">Buscar nas mensagens</label>
+<span class="busca-icone">{{template "icone" "busca"}}</span>
+<input id="busca" class="campo-entrada busca-entrada" type="search" name="q" value="{{.Busca}}" autocomplete="off" enterkeyhint="search"
+  placeholder="{{if .ChatNome}}Buscar em {{.ChatNome}}{{else}}Buscar em todas as conversas{{end}}"{{if and .Buscando (not .Busca)}} autofocus{{end}}>
+{{with .ChatJID}}<input type="hidden" name="chat" value="{{.}}">{{end}}
+<button class="oculto-visual" type="submit">Buscar</button>
+</form>
+
+{{if .Buscando}}
+<div class="busca-contexto">
+{{if .ChatNome}}<span>Só em <strong>{{.ChatNome}}</strong></span><a href="{{.TodasHref}}">Buscar em todas</a>
+{{else}}<a href="/mensagens">Voltar às conversas</a>{{end}}
+</div>
+{{if not .Busca}}
+{{template "vazio" (dict "Icone" "busca" "Titulo" "Digite uma palavra para buscar" "Texto" "A busca ignora acentos e maiúsculas e acha o começo das palavras." "Compacto" true)}}
+{{else if not .Resultados}}
+{{template "vazio" (dict "Icone" "busca" "Titulo" (printf "Nada encontrado para “%s”" .Busca) "Texto" "A busca ignora acentos e maiúsculas e acha o começo das palavras. Só entra o que já chegou ao serviço." "Compacto" true)}}
+{{else}}
+<p class="texto-apoio">{{if .Cheia}}As {{len .Resultados}} mais recentes{{else}}{{len .Resultados}} {{if eq (len .Resultados) 1}}mensagem{{else}}mensagens{{end}}{{end}}, da mais nova para a mais antiga. Toque para abrir a conversa.</p>
+<ul class="lista-conversas lista-resultados" aria-label="Resultados da busca">
+{{range .Resultados}}<li><a class="conversa-item" href="{{.Href}}">
+<span class="conversa-item-corpo">
+<span class="conversa-item-nome">{{.ChatNome}}</span>
+<span class="conversa-item-previa">{{with .Autor}}{{.}}: {{end}}{{.Corpo}}</span>
+</span>
+<span class="conversa-item-hora">{{.Hora}}</span>
+</a></li>
+{{end}}</ul>
+{{end}}
+
+{{else if .SemConversas}}
 <section class="cartao">
+{{if .Pareado}}
+{{template "vazio" (dict "Icone" "mensagens" "Titulo" "Ainda não há conversas" "Texto" "O número está pareado. As conversas aparecem aqui conforme o histórico e as mensagens novas chegam.")}}
+{{else}}
 {{template "vazio" (dict
   "Icone" "mensagens"
   "Titulo" "Ainda não há conversas"
   "Texto" "As conversas aparecem aqui depois que você parear um número e o histórico chegar. Daqui você confere o que um agente leu ou citou."
   "Acao" (dict "Texto" "Parear número" "Tipo" "primario" "Href" "/"))}}
-</section>
 {{end}}
+</section>
+
+{{else}}
+<nav class="pilulas" aria-label="Filtrar conversas">
+{{range .Filtros}}{{template "pilula" (dict "Texto" .Texto "Href" .Href "Ativa" .Ativa)}}
+{{end}}</nav>
+{{if .Chats}}
+<ul class="lista-conversas" aria-label="Conversas">
+{{range .Chats}}<li><a class="conversa-item" href="{{.Href}}">
+<span class="avatar-chat{{if .Grupo}} avatar-grupo{{end}}" aria-hidden="true">{{.Inicial}}</span>
+<span class="conversa-item-corpo">
+<span class="conversa-item-nome">{{.Nome}}{{if .Grupo}}<span class="oculto-visual"> (grupo)</span>{{end}}</span>
+{{with .Previa}}<span class="conversa-item-previa">{{.}}</span>{{else}}<span class="conversa-item-previa">sem mensagens guardadas</span>{{end}}
+</span>
+<span class="conversa-item-hora">{{.Hora}}</span>
+</a></li>
+{{end}}</ul>
+{{if .Cheia}}<p class="texto-apoio">Mostrando as {{len .Chats}} conversas mais recentes. Use a busca para achar as outras.</p>{{end}}
+{{else}}
+{{template "vazio" (dict "Icone" "lista" "Titulo" .VazioFiltro "Compacto" true)}}
+{{end}}
+{{end}}
+{{end}}{{end}}
