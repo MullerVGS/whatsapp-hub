@@ -15,6 +15,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
 // revisao é o commit da imagem, gravado no build.
@@ -57,14 +58,20 @@ func serve() error {
 	}
 	defer store.Fechar()
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           servidor.Novo(servidor.Opcoes{Contas: store, Log: log}),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	gerente := sessoes.NovoGerente(store, sessoes.FabricaWhatsmeow(log), log)
+	defer gerente.Parar()
+	if err := gerente.Iniciar(ctx); err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           servidor.Novo(servidor.Opcoes{Contas: store, Gerente: gerente, Log: log}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	go func() {
 		<-ctx.Done()
 		desligar, cancel := context.WithTimeout(context.Background(), 10*time.Second)

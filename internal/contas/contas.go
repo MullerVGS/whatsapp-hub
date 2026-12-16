@@ -87,6 +87,24 @@ func (s *Store) ObterOuCriar(ctx context.Context, email string) (Conta, error) {
 	return c, os.MkdirAll(s.Pasta(c.ID), 0o700)
 }
 
+// Listar devolve todas as contas, das mais antigas para as mais novas.
+func (s *Store) Listar(ctx context.Context) ([]Conta, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, email, criada_em FROM contas ORDER BY criada_em, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lista []Conta
+	for rows.Next() {
+		var c Conta
+		if err := rows.Scan(&c.ID, &c.Email, &c.CriadaEm); err != nil {
+			return nil, err
+		}
+		lista = append(lista, c)
+	}
+	return lista, rows.Err()
+}
+
 func (s *Store) porEmail(ctx context.Context, email string) (Conta, error) {
 	var c Conta
 	err := s.db.QueryRowContext(ctx, `SELECT id, email, criada_em FROM contas WHERE email = ?`, email).
