@@ -44,6 +44,7 @@ type Falso struct {
 	reacoes    map[string]string // chat|id → reação atual da conta
 	gruposLID  map[types.JID]bool
 	falharEnv  int
+	erroEnv    error
 	numEnviada int
 }
 
@@ -360,6 +361,9 @@ func (f *Falso) LIDDoTelefone(_ context.Context, telefone types.JID) (types.JID,
 func (f *Falso) registrar(e EnvioFalso) error {
 	if f.falharEnv > 0 {
 		f.falharEnv--
+		if f.erroEnv != nil {
+			return f.erroEnv
+		}
 		return ErrEnvioFalso
 	}
 	if !f.estado.Conectado {
@@ -423,7 +427,15 @@ func (f *Falso) DefinirGrupoLID(grupo types.JID) {
 // FalharEnvios faz as próximas n ações de envio falharem com ErrEnvioFalso.
 func (f *Falso) FalharEnvios(n int) {
 	f.mu.Lock()
-	f.falharEnv = n
+	f.falharEnv, f.erroEnv = n, nil
+	f.mu.Unlock()
+}
+
+// FalharEnviosCom faz as próximas n ações de envio falharem com err (o erro
+// 463 do WhatsApp, por exemplo).
+func (f *Falso) FalharEnviosCom(n int, err error) {
+	f.mu.Lock()
+	f.falharEnv, f.erroEnv = n, err
 	f.mu.Unlock()
 }
 

@@ -10,8 +10,10 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -103,6 +105,9 @@ func (s *Servico) usar(ctx context.Context, c *Chamada, acao string, f func(sess
 	switch {
 	case err == nil:
 		return nil
+	case sessoes.Erro463(err):
+		s.o.Eventos.Sessao(ctx, c.Conta.ID, eventos.Limite463)
+		return errors.New("o WhatsApp recusou com o erro 463 (limite de contatos novos); espere antes de enviar de novo")
 	case errors.Is(err, sessoes.ErrNaoConectado):
 		return errors.New("a conta não está conectada ao WhatsApp agora; confira o painel e tente de novo")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
@@ -151,6 +156,8 @@ func (s *Servico) sendMessage(ctx context.Context, c *Chamada, in argsSendMessag
 	if errGravar != nil {
 		s.o.Log.Error("mcp: gravar envio", "conta", c.Conta.ID, "erro", errGravar)
 		chat = para.String()
+	} else {
+		s.o.Eventos.MensagemAoVivo(ctx, c.Conta.ID, mensagens.Mensagem{ChatJID: chat, ID: enviada.ID})
 	}
 	c.Chat = chat
 	txt := fmt.Sprintf("Mensagem enviada · message_id=%s · chat_jid=%s", enviada.ID, chat)
@@ -234,13 +241,26 @@ func (s *Servico) reactToMessage(ctx context.Context, c *Chamada, in argsReact) 
 // reagir manda a reação (ou a remove com "") à mensagem m do chat; o
 // read_and_confirm (ticket 10) reaproveita.
 func (s *Servico) reagir(ctx context.Context, c *Chamada, m mensagens.Mensagem, chat types.JID, reacao string) error {
-	return s.usar(ctx, c, "envio da reação", func(cli sessoes.Cliente) error {
+	err := s.usar(ctx, c, "envio da reação", func(cli sessoes.Cliente) error {
 		remetente, err := remetenteDaChave(ctx, cli, m, chat)
 		if err != nil {
 			return erroAcao{err}
 		}
 		return cli.Reagir(ctx, chat, remetente, m.ID, reacao)
 	})
+	if err == nil {
+		s.mudanca(ctx, c, eventos.TipoReacao, m, func(md *registro.Mudanca) { md.Emoji = reacao })
+	}
+	return err
+}
+
+// mudanca registra no log de eventos o que um agente fez numa mensagem.
+func (s *Servico) mudanca(ctx context.Context, c *Chamada, tipo eventos.Tipo, m mensagens.Mensagem, ajustar func(*registro.Mudanca)) {
+	md := registro.Mudanca{Tipo: tipo, ChatJID: m.ChatJID, MessageID: m.ID, DeMim: true, ViaAPI: true, Em: time.Now()}
+	if ajustar != nil {
+		ajustar(&md)
+	}
+	s.o.Eventos.MudancaAoVivo(ctx, c.Conta.ID, md)
 }
 
 // remetenteDaChave é quem mandou a mensagem, como a chave da reação pede:
@@ -291,6 +311,7 @@ func (s *Servico) editMessage(ctx context.Context, c *Chamada, in argsEdit) (*sd
 	}); err != nil {
 		return nil, err
 	}
+	s.mudanca(ctx, c, eventos.TipoEdicao, m, func(md *registro.Mudanca) { md.Texto = in.Message })
 	if err := c.Banco.AtualizarTexto(context.WithoutCancel(ctx), m.ChatJID, m.ID, in.Message); err != nil {
 		s.o.Log.Error("mcp: gravar edição", "conta", c.Conta.ID, "erro", err)
 		return Texto("Mensagem editada (o histórico local não foi atualizado)"), nil
@@ -314,6 +335,7 @@ func (s *Servico) deleteMessage(ctx context.Context, c *Chamada, in argsDelete) 
 	}); err != nil {
 		return nil, err
 	}
+	s.mudanca(ctx, c, eventos.TipoApagada, m, nil)
 	if err := c.Banco.ApagarMensagem(context.WithoutCancel(ctx), m.ChatJID, m.ID); err != nil {
 		s.o.Log.Error("mcp: gravar apagada", "conta", c.Conta.ID, "erro", err)
 		return Texto("Mensagem apagada para todos (o histórico local não foi atualizado)"), nil

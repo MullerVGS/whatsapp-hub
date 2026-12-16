@@ -11,6 +11,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/painel"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -21,14 +22,17 @@ type Opcoes struct {
 	// Só é usada quando Gerente é nil.
 	Sessoes sessoes.Fabrica
 	// Gerente mantém as sessões. Quem o cria cuida de Iniciar e Parar e liga
-	// a ingestão (ingestao.Novo(Mensagens, …).Ligar) antes de Iniciar; se nil,
-	// o servidor cria um com Sessoes, já com a ingestão, sem subir as contas
-	// já pareadas.
+	// a ingestão (ingestao.Novo(Mensagens, …) com Registro = Eventos, e
+	// Ligar) e o log de eventos (Eventos.Ligar) antes de Iniciar; se nil, o
+	// servidor cria um com Sessoes, já com os dois, sem subir as contas já
+	// pareadas.
 	Gerente *sessoes.Gerente
 	// Mensagens dá o mensagens.db de cada conta; se nil, o servidor abre os
 	// bancos na pasta de cada conta. Com OAuth, também serve o MCP em /mcp.
 	Mensagens *mensagens.Bancos
-	Log       *slog.Logger
+	// Eventos é o log de eventos; se nil, o servidor abre um sobre Mensagens.
+	Eventos *registro.Log
+	Log     *slog.Logger
 	// OAuth atende /authorize, /login, /token, /register, /revoke e
 	// /.well-known/*; nil deixa essas rotas de fora.
 	OAuth *oauth.Servico
@@ -44,9 +48,15 @@ func Novo(o Opcoes) http.Handler {
 	if o.Mensagens == nil {
 		o.Mensagens = mensagens.NovosBancos(o.Contas.Pasta)
 	}
+	if o.Eventos == nil {
+		o.Eventos = registro.Novo(o.Mensagens, registro.Opcoes{Log: o.Log})
+	}
 	if o.Gerente == nil {
 		o.Gerente = sessoes.NovoGerente(o.Contas, o.Sessoes, o.Log)
-		ingestao.Novo(o.Mensagens, o.Log).Ligar(o.Gerente)
+		ing := ingestao.Novo(o.Mensagens, o.Log)
+		ing.Registro = o.Eventos
+		ing.Ligar(o.Gerente)
+		o.Eventos.Ligar(o.Gerente)
 	}
 	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Log: o.Log}
 
@@ -60,7 +70,7 @@ func Novo(o Opcoes) http.Handler {
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {
-		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Log: o.Log, Versao: o.Versao}).Handler()
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Eventos: o.Eventos, Log: o.Log, Versao: o.Versao}).Handler()
 		mux.Handle("/mcp", h)
 		mux.Handle("/mcp/", h)
 	}

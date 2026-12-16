@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -143,4 +144,10 @@ func NormalizarTelefone(s string) (string, error) {
 		return "", ErrTelefoneInvalido
 	}
 	return t, nil
+}
+
+// Erro463 diz se o envio falhou com o erro 463 do WhatsApp: recusa por
+// limite de contatos novos, aviso de que a conta está perto de ser barrada.
+func Erro463(err error) bool {
+	return errors.Is(err, whatsmeow.ErrServerReturnedError) && strings.HasSuffix(err.Error(), " 463")
 }

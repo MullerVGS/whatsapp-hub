@@ -8,15 +8,19 @@ package ingestao
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -24,12 +28,15 @@ import (
 // LID→telefone continua chegando com o uso.
 const ReconciliarACada = 30 * time.Minute
 
-// Registro recebe da ingestão o que vira evento no log (ticket 09). É chamado
-// de forma síncrona, depois de a mensagem estar gravada.
+// Registro recebe da ingestão o que vira evento no log (registro.Log). É
+// chamado de forma síncrona, depois de o banco estar atualizado. O histórico
+// (HistorySync) não passa por aqui.
 type Registro interface {
 	// MensagemAoVivo: mensagem recebida ou enviada pelo celular, já gravada.
-	// O histórico (HistorySync) não passa por aqui.
 	MensagemAoVivo(ctx context.Context, contaID string, m mensagens.Mensagem)
+	// MudancaAoVivo: reação, edição (texto já trocado no banco) ou apagada
+	// para todos (linha já removida).
+	MudancaAoVivo(ctx context.Context, contaID string, md registro.Mudanca)
 }
 
 // Ingestor grava os eventos das contas nos bancos delas.
@@ -260,7 +267,7 @@ func (i *Ingestor) aoVivo(ctx context.Context, contaID string, b *mensagens.Banc
 	}
 	texto, midia := extrair(v.Message)
 	if texto == "" && midia == nil {
-		return nil
+		return i.mudanca(ctx, contaID, b, ag, v, chat, remetente, push)
 	}
 	m := mensagens.Mensagem{
 		ID: info.ID, ChatJID: chat.String(), Remetente: remetente.String(),
@@ -274,6 +281,48 @@ func (i *Ingestor) aoVivo(ctx context.Context, contaID string, b *mensagens.Banc
 	}
 	if i.Registro != nil {
 		i.Registro.MensagemAoVivo(ctx, contaID, m)
+	}
+	return nil
+}
+
+// mudanca trata reação, edição e apagada para todos que chegam ao vivo: a
+// edição troca o texto e a apagada remove a linha, como as ações do hub; as
+// três vão para o log de eventos. Mensagem afetada que o banco não tem só
+// vira evento.
+func (i *Ingestor) mudanca(ctx context.Context, contaID string, b *mensagens.Banco, ag sessoes.Agenda, v *events.Message, chat, remetente types.JID, push string) error {
+	md := registro.Mudanca{ChatJID: chat.String(), DeMim: v.Info.IsFromMe, Em: v.Info.Timestamp}
+	if !md.DeMim {
+		md.Autor = remetente.String()
+		md.NomeAutor = nomeContato(ctx, ag, push, remetente, v.Info.Sender)
+	}
+	msg := desembrulhar(v.Message)
+	pm := msg.GetProtocolMessage()
+	switch {
+	case msg.GetReactionMessage() != nil:
+		r := msg.GetReactionMessage()
+		md.Tipo, md.MessageID, md.Emoji = eventos.TipoReacao, r.GetKey().GetID(), r.GetText()
+	case pm != nil && pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT:
+		md.Tipo, md.MessageID = eventos.TipoEdicao, pm.GetKey().GetID()
+		md.Texto, _ = extrair(pm.GetEditedMessage())
+		if md.MessageID == "" || md.Texto == "" {
+			return nil
+		}
+		if err := b.AtualizarTexto(ctx, md.ChatJID, md.MessageID, md.Texto); err != nil && !errors.Is(err, mensagens.ErrNaoEncontrado) {
+			return err
+		}
+	case pm != nil && pm.GetType() == waE2E.ProtocolMessage_REVOKE:
+		md.Tipo, md.MessageID = eventos.TipoApagada, pm.GetKey().GetID()
+		if md.MessageID == "" {
+			return nil
+		}
+		if err := b.ApagarMensagem(ctx, md.ChatJID, md.MessageID); err != nil && !errors.Is(err, mensagens.ErrNaoEncontrado) {
+			return err
+		}
+	default:
+		return nil
+	}
+	if md.MessageID != "" && i.Registro != nil {
+		i.Registro.MudancaAoVivo(ctx, contaID, md)
 	}
 	return nil
 }
