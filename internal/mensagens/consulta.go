@@ -23,6 +23,9 @@ type Chat struct {
 	UltimaEm time.Time
 	// Previa é a última mensagem numa linha, já no formato único (sem corte).
 	Previa string
+	// PreviaAutor é quem mandou a última mensagem: "Eu" nas minhas, o nome
+	// da pessoa num grupo, vazio numa conversa individual recebida.
+	PreviaAutor string
 }
 
 // FiltroChats escolhe chats em ListarChats.
@@ -31,6 +34,9 @@ type FiltroChats struct {
 	Busca             string
 	IncluirStatus     bool
 	OcultarArquivadas bool
+	SoArquivadas      bool
+	SoGrupos          bool
+	SoDiretas         bool
 	// Limite padrão 50, máximo 500.
 	Limite, Deslocamento int
 }
@@ -45,6 +51,9 @@ type FiltroMensagens struct {
 	IncluirStatus bool
 	// Limite padrão 20, máximo 500: as mais recentes, devolvidas em ordem cronológica.
 	Limite, Deslocamento int
+	// MaisAntigas pega as primeiras do intervalo em vez das últimas (para
+	// ler a partir de Desde); a saída continua cronológica.
+	MaisAntigas bool
 }
 
 // ErrBuscaVazia: o texto da busca não tem nenhuma palavra.
@@ -69,6 +78,15 @@ func (b *Banco) ListarChats(ctx context.Context, f FiltroChats) ([]Chat, error) 
 	if f.OcultarArquivadas {
 		where = append(where, "c.archived = 0")
 	}
+	if f.SoArquivadas {
+		where = append(where, "c.archived = 1")
+	}
+	if f.SoGrupos {
+		where = append(where, "c.jid LIKE '%@g.us'")
+	}
+	if f.SoDiretas {
+		where = append(where, "(c.jid LIKE '%@s.whatsapp.net' OR c.jid LIKE '%@lid')")
+	}
 	if s := strings.TrimSpace(f.Busca); s != "" {
 		where = append(where, "(LOWER(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
 		p := "%" + escaparLike(strings.ToLower(s)) + "%"
@@ -92,10 +110,11 @@ func (b *Banco) Chat(ctx context.Context, jid string) (Chat, error) {
 
 func (b *Banco) chats(ctx context.Context, where string, args ...any) ([]Chat, error) {
 	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.last_message_time,
-			u.content, u.media_type, u.filename
+			u.content, u.media_type, u.filename, u.sender, u.sender_name, u.is_from_me, s.name
 		FROM chats c
 		LEFT JOIN messages u ON u.pk = (
 			SELECT pk FROM messages WHERE chat_jid = c.jid ORDER BY timestamp DESC, pk DESC LIMIT 1)
+		LEFT JOIN chats s ON s.jid = u.sender
 		WHERE `+where+`
 		ORDER BY c.last_message_time IS NULL, c.last_message_time DESC, c.jid
 		LIMIT ? OFFSET ?`, args...)
@@ -107,8 +126,10 @@ func (b *Banco) chats(ctx context.Context, where string, args ...any) ([]Chat, e
 	for rows.Next() {
 		var c Chat
 		var ultima sql.NullInt64
-		var texto, tipo, arquivo sql.NullString
-		if err := rows.Scan(&c.JID, &c.Nome, &c.Arquivada, &ultima, &texto, &tipo, &arquivo); err != nil {
+		var texto, tipo, arquivo, rem, nomeEnviado, nomeChatRem sql.NullString
+		var deMim sql.NullBool
+		if err := rows.Scan(&c.JID, &c.Nome, &c.Arquivada, &ultima, &texto, &tipo, &arquivo,
+			&rem, &nomeEnviado, &deMim, &nomeChatRem); err != nil {
 			return nil, err
 		}
 		c.UltimaEm = deUnix(ultima)
@@ -121,7 +142,12 @@ func (b *Banco) chats(ctx context.Context, where string, args ...any) ([]Chat, e
 			if tipo.String != "" {
 				md = &Midia{Tipo: tipo.String, Arquivo: arquivo.String}
 			}
-			c.Previa = Corpo(Mensagem{Texto: texto.String, Midia: md}, 0)
+			m := Mensagem{ChatJID: c.JID, Remetente: rem.String, NomeEnviado: nomeEnviado.String,
+				DeMim: deMim.Bool, Texto: texto.String, Midia: md}
+			c.Previa = Corpo(m, 0)
+			if m.DeMim || c.Grupo {
+				c.PreviaAutor = nomeRemetente(m, nomeChatRem.String)
+			}
 		}
 		lista = append(lista, c)
 	}
@@ -140,6 +166,15 @@ const selecaoMensagem = `SELECT m.id, m.chat_jid, m.sender, COALESCE(m.sender_na
 func (b *Banco) Mensagens(ctx context.Context, f FiltroMensagens) ([]Mensagem, error) {
 	where, args := filtroSQL(f)
 	args = append(args, limite(f.Limite, 20), max(f.Deslocamento, 0))
+	if f.MaisAntigas {
+		l, err := b.mensagens(ctx, selecaoMensagem+` WHERE `+where+`
+			ORDER BY m.timestamp, m.pk LIMIT ? OFFSET ?`, args...)
+		// mensagens inverte achando que veio da mais nova; aqui já veio cronológica.
+		for i, j := 0, len(l)-1; i < j; i, j = i+1, j-1 {
+			l[i], l[j] = l[j], l[i]
+		}
+		return l, err
+	}
 	return b.mensagens(ctx, selecaoMensagem+` WHERE `+where+`
 		ORDER BY m.timestamp DESC, m.pk DESC LIMIT ? OFFSET ?`, args...)
 }
