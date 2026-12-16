@@ -22,6 +22,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/stream"
 )
 
 // CabecalhoEmail é o cabeçalho que o SSO preenche com o e-mail de quem entrou.
@@ -36,7 +37,10 @@ type Painel struct {
 	Bancos *mensagens.Bancos
 	// OAuth dá o nome dos conectores no log de ações; nil mostra "Agente".
 	OAuth *oauth.Servico
-	Log   *slog.Logger
+	// Stream guarda os tokens de stream (Ajustes e "Com acesso" em
+	// Agentes); nil esconde a criação.
+	Stream *stream.Tokens
+	Log    *slog.Logger
 }
 
 // Registrar põe as rotas do painel e dos estáticos no mux.
@@ -51,6 +55,8 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
 	mux.HandleFunc("POST /desparear", p.Desparear)
+	mux.HandleFunc("POST /ajustes/tokens", p.CriarToken)
+	mux.HandleFunc("POST /ajustes/tokens/revogar", p.RevogarToken)
 }
 
 // conta identifica quem entrou pelo Remote-Email, criando a conta no primeiro
@@ -133,10 +139,14 @@ type dadosInicio struct {
 	URLMCP string
 }
 
-type dadosAjustes struct{ Sessao vistaSessao }
+type dadosAjustes struct {
+	Sessao vistaSessao
+	Tokens vistaTokens
+}
 
 type dadosAgentes struct {
 	URLMCP string
+	Tokens vistaTokens
 	Acoes  vistaAcoes
 }
 
@@ -161,7 +171,7 @@ func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.renderizar(w, "agentes", Pagina{Titulo: "Agentes", Secao: SecaoAgentes, Conta: c, Dados: dadosAgentes{
-		URLMCP: urlMCP(r), Acoes: p.vistaAcoes(r.Context(), c.ID, soEscritas(r)),
+		URLMCP: urlMCP(r), Tokens: p.vistaTokens(r.Context(), c.ID, false), Acoes: p.vistaAcoes(r.Context(), c.ID, soEscritas(r)),
 	}})
 }
 
@@ -171,11 +181,11 @@ func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.paginaAjustes(w, c, p.vista(c.ID))
+	p.paginaAjustes(w, r, c, p.vista(c.ID))
 }
 
-func (p *Painel) paginaAjustes(w http.ResponseWriter, c contas.Conta, v vistaSessao) {
-	p.renderizar(w, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{Sessao: v}})
+func (p *Painel) paginaAjustes(w http.ResponseWriter, r *http.Request, c contas.Conta, v vistaSessao) {
+	p.paginaAjustesCom(w, r, c, v, p.vistaTokens(r.Context(), c.ID, true))
 }
 
 // Sessao devolve o bloco da sessão, consultado pelo polling do htmx. Com a
@@ -241,7 +251,7 @@ func (p *Painel) Desparear(w http.ResponseWriter, r *http.Request) {
 	case htmx(r):
 		p.fragmento(w, "inicio", "sessao", v)
 	default:
-		p.paginaAjustes(w, c, v)
+		p.paginaAjustes(w, r, c, v)
 	}
 }
 

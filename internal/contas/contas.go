@@ -57,6 +57,9 @@ func Abrir(dataDir string) (*Store, error) {
 // Fechar fecha o banco.
 func (s *Store) Fechar() error { return s.db.Close() }
 
+// Dir devolve o diretório de dados, onde fica o hub.db.
+func (s *Store) Dir() string { return s.dataDir }
+
 // Pasta devolve a pasta da conta: <DataDir>/contas/<id>.
 func (s *Store) Pasta(id string) string { return filepath.Join(s.dataDir, "contas", id) }
 

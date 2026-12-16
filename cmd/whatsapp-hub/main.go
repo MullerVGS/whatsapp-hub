@@ -24,6 +24,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/stream"
 )
 
 // revisao é o commit da imagem, gravado no build.
@@ -96,6 +97,12 @@ func serve() error {
 		defer auth.Fechar()
 	}
 
+	tokensStream, err := stream.Abrir(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer tokensStream.Fechar()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -131,10 +138,12 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: servidor.Novo(servidor.Opcoes{
-			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Eventos: eventosLog, Versao: revisao,
+			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Eventos: eventosLog, Stream: tokensStream, Versao: revisao,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	// Shutdown espera as conexões ficarem ociosas; um /stream nunca fica.
+	srv.RegisterOnShutdown(tokensStream.EncerrarConexoes)
 	go func() {
 		<-ctx.Done()
 		desligar, cancel := context.WithTimeout(context.Background(), 10*time.Second)

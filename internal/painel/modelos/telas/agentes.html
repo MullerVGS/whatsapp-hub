@@ -7,14 +7,7 @@
 {{template "copiar" (dict "Valor" .Dados.URLMCP "Rotulo" "endereço do MCP")}}
 </section>
 
-<section class="cartao cartao-lista" aria-labelledby="com-acesso">
-<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "Com acesso" "Id" "com-acesso")}}</div>
-{{template "vazio" (dict
-  "Compacto" true
-  "Icone" "agentes"
-  "Titulo" "Nenhum agente conectado ainda"
-  "Texto" "Quando você autorizar um conector, ele aparece aqui e pode ser revogado a qualquer momento.")}}
-</section>
+<div id="com-acesso">{{template "com-acesso" .Dados.Tokens}}</div>
 
 <div id="acoes">{{template "acoes" .Dados.Acoes}}</div>
 {{end}}
@@ -46,4 +39,26 @@
   "Titulo" "Nenhuma ação registrada"
   "Texto" "Cada chamada de um agente aparece aqui, com a hora e se deu certo.")}}{{end}}{{end}}
 <p class="cartao-rodape texto-apoio">Sem conteúdo das mensagens: só a ação, a conversa e o resultado.</p>
+</section>{{end}}
+
+{{/* com-acesso: quem tem acesso à conta. Por enquanto os tokens de stream (canal do Claude Code);
+   os conectores OAuth entram no ticket 12. Recebe painel.vistaTokens; trocado pelo htmx ao revogar. */}}
+{{define "com-acesso"}}<section class="cartao cartao-lista" aria-labelledby="com-acesso-titulo">
+<div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "Com acesso" "Id" "com-acesso-titulo")}}</div>
+{{range .Itens}}<div class="linha token" data-token="{{.ID}}">
+<span class="linha-corpo">
+<span class="linha-titulo">{{.Nome}}</span>
+<span class="linha-apoio token-info">Token de stream · {{.Info}}</span>
+</span>
+<form method="post" action="/ajustes/tokens/revogar" hx-post="/ajustes/tokens/revogar" hx-target="#com-acesso" hx-confirm="Revogar o token {{.Nome}}? Quem estiver usando é desconectado na hora." hx-disabled-elt="find button">
+<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="de" value="agentes">
+{{template "botao" (dict "Texto" "Revogar" "Tipo" "perigo" "Type" "submit")}}<span class="oculto-visual"> {{.Nome}}</span>
+</form>
+</div>
+{{else}}{{template "vazio" (dict
+  "Compacto" true
+  "Icone" "agentes"
+  "Titulo" "Nenhum agente conectado ainda"
+  "Texto" "Quando você autorizar um conector, ele aparece aqui e pode ser revogado a qualquer momento.")}}{{end}}
+{{with .Erro}}<div class="token-erro">{{template "aviso" (dict "Tipo" "vermelho" "Titulo" .)}}</div>{{end}}
 </section>{{end}}
