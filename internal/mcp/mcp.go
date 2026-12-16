@@ -7,7 +7,8 @@
 // acoes).
 //
 // Tools ficam num arquivo por grupo (conversas.go: list_chats e
-// list_messages). Um grupo novo é um arquivo com uma função
+// list_messages; leitura.go: contatos, um chat, contexto, atividade e
+// citações). Um grupo novo é um arquivo com uma função
 // registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
 // cada tool, mais uma linha em grupos.
 package mcp
@@ -27,6 +28,7 @@ import (
 // grupos são os arquivos de tools, na ordem em que aparecem em tools/list.
 var grupos = []func(*Servico, *sdk.Server){
 	registrarConversas,
+	registrarLeitura,
 }
 
 // Opcoes são as dependências do MCP.
