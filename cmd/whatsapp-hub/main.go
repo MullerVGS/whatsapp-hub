@@ -15,6 +15,8 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -81,11 +83,18 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	bancos := mensagens.NovosBancos(store.Pasta)
+	defer bancos.Fechar()
+	ing := ingestao.Novo(bancos, log)
+	defer ing.Parar()
+
 	gerente := sessoes.NovoGerente(store, sessoes.FabricaWhatsmeow(log), log)
+	ing.Ligar(gerente)
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
 		return err
 	}
+	go ing.Rodar(ctx, ingestao.ReconciliarACada)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

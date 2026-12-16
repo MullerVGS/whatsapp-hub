@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"go.mau.fi/whatsmeow/types"
 )
 
 // Estado resume a sessão de uma conta para o painel.
@@ -40,6 +42,27 @@ type Cliente interface {
 	Fechar()
 	// AoEvento registra o handler de eventos; chamado uma vez, logo depois de criar.
 	AoEvento(func(evt any))
+	// Agenda dá o que o store da conta sabe de identidades e nomes.
+	Agenda() Agenda
+}
+
+// Agenda é o que o store da conta sabe de identidades: o próprio número, o
+// mapa LID→telefone, os nomes da agenda e os nomes de grupo. A ingestão usa
+// para gravar pelo telefone e com nome, e não pelo LID ou só pelo número.
+// Os métodos podem ser chamados de dentro do handler de eventos.
+type Agenda interface {
+	// Proprio é o JID de telefone da conta, sem dispositivo; vazio se não pareada.
+	Proprio() types.JID
+	// TelefoneDoLID devolve o JID de telefone de um LID, se o mapa já o conhece.
+	TelefoneDoLID(ctx context.Context, lid types.JID) (types.JID, bool)
+	// MapaLID devolve o mapa inteiro, do usuário LID ao usuário telefone (só dígitos).
+	MapaLID(ctx context.Context) (map[string]string, error)
+	// Contato devolve os nomes conhecidos de um JID (agenda, comercial, PushName).
+	Contato(ctx context.Context, jid types.JID) (types.ContactInfo, bool)
+	// Contatos devolve todos os contatos conhecidos.
+	Contatos(ctx context.Context) (map[types.JID]types.ContactInfo, error)
+	// NomeGrupo pergunta o nome do grupo; vazio se não souber (sem conexão, por exemplo).
+	NomeGrupo(ctx context.Context, grupo types.JID) string
 }
 
 // Fabrica cria o cliente de uma conta a partir da pasta dela.

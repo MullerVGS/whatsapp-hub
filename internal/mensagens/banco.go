@@ -1,0 +1,208 @@
+// Package mensagens guarda e consulta as conversas de uma conta no
+// mensagens.db da pasta dela: chats, mensagens e o índice FTS5 da busca.
+//
+// A ingestão grava por Banco.GravarChat, GravarMensagem e afins; o painel e as
+// tools MCP leem por ListarChats, Mensagens, Buscar e Mensagem, e mostram tudo
+// pela formatação única de formato.go.
+package mensagens
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Arquivo é o banco de mensagens dentro da pasta da conta.
+const Arquivo = "mensagens.db"
+
+// ErrNaoEncontrado: chat ou mensagem que não existe nesta conta.
+var ErrNaoEncontrado = errors.New("não encontrado")
+
+// O tokenizer tira acentos e caixa: "cafe" acha "Café".
+const schema = `
+CREATE TABLE IF NOT EXISTS chats (
+	jid TEXT PRIMARY KEY,
+	name TEXT,
+	last_message_time INTEGER,
+	archived INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+	pk INTEGER PRIMARY KEY,
+	id TEXT NOT NULL,
+	chat_jid TEXT NOT NULL REFERENCES chats(jid),
+	sender TEXT NOT NULL DEFAULT '',
+	sender_name TEXT,
+	content TEXT NOT NULL DEFAULT '',
+	timestamp INTEGER NOT NULL,
+	is_from_me INTEGER NOT NULL DEFAULT 0,
+	via_api INTEGER NOT NULL DEFAULT 0,
+	media_type TEXT NOT NULL DEFAULT '',
+	filename TEXT NOT NULL DEFAULT '',
+	mimetype TEXT NOT NULL DEFAULT '',
+	url TEXT NOT NULL DEFAULT '',
+	direct_path TEXT NOT NULL DEFAULT '',
+	media_key BLOB,
+	file_sha256 BLOB,
+	file_enc_sha256 BLOB,
+	file_length INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (id, chat_jid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_jid, timestamp);
+CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(timestamp);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+	content, filename,
+	content='messages', content_rowid='pk',
+	tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+	INSERT INTO messages_fts(rowid, content, filename) VALUES (new.pk, new.content, new.filename);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+	INSERT INTO messages_fts(messages_fts, rowid, content, filename) VALUES ('delete', old.pk, old.content, old.filename);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF content, filename ON messages BEGIN
+	INSERT INTO messages_fts(messages_fts, rowid, content, filename) VALUES ('delete', old.pk, old.content, old.filename);
+	INSERT INTO messages_fts(rowid, content, filename) VALUES (new.pk, new.content, new.filename);
+END;
+`
+
+// Banco é o mensagens.db de uma conta.
+type Banco struct {
+	db *sql.DB
+	// q é o banco ou, dentro de EmTransacao, a transação.
+	q interface {
+		ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+		QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+		QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+	}
+}
+
+// EmTransacao roda f numa transação: as gravações feitas pelo Banco que f
+// recebe entram juntas ou nenhuma entra. Não aninha.
+func (b *Banco) EmTransacao(ctx context.Context, f func(tx *Banco) error) error {
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(&Banco{db: b.db, q: tx}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Abrir abre (ou cria) o mensagens.db da pasta e aplica o schema.
+func Abrir(pasta string) (*Banco, error) {
+	if err := os.MkdirAll(pasta, 0o700); err != nil {
+		return nil, err
+	}
+	// _txlock=immediate: transações de escrita pegam a trava logo, sem impasse
+	// entre a ingestão e a reconciliação.
+	dsn := "file:" + filepath.Join(pasta, Arquivo) +
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(15000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema de %s: %w", Arquivo, err)
+	}
+	return &Banco{db: db, q: db}, nil
+}
+
+// Fechar fecha o banco.
+func (b *Banco) Fechar() error { return b.db.Close() }
+
+// DB expõe o banco para módulos que guardam tabelas próprias no mensagens.db
+// (o log de eventos do ticket 09).
+func (b *Banco) DB() *sql.DB { return b.db }
+
+// Bancos abre e guarda o mensagens.db de cada conta.
+type Bancos struct {
+	pasta func(contaID string) string
+
+	mu      sync.Mutex
+	abertos map[string]*Banco
+	fechado bool
+}
+
+// NovosBancos usa pasta para achar a pasta de cada conta (contas.Store.Pasta).
+func NovosBancos(pasta func(contaID string) string) *Bancos {
+	return &Bancos{pasta: pasta, abertos: map[string]*Banco{}}
+}
+
+// Da devolve o banco da conta, abrindo na primeira vez.
+func (bs *Bancos) Da(contaID string) (*Banco, error) {
+	if contaID == "" || strings.ContainsAny(contaID, `/\`) || contaID == "." || contaID == ".." {
+		return nil, fmt.Errorf("conta inválida: %q", contaID)
+	}
+	bs.mu.Lock()
+	defer bs.mu.Unlock()
+	if bs.fechado {
+		return nil, errors.New("bancos fechados")
+	}
+	if b, ok := bs.abertos[contaID]; ok {
+		return b, nil
+	}
+	b, err := Abrir(bs.pasta(contaID))
+	if err != nil {
+		return nil, err
+	}
+	bs.abertos[contaID] = b
+	return b, nil
+}
+
+// FecharConta fecha o banco de uma conta (antes de apagar a pasta, por exemplo).
+func (bs *Bancos) FecharConta(contaID string) error {
+	bs.mu.Lock()
+	b, ok := bs.abertos[contaID]
+	delete(bs.abertos, contaID)
+	bs.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return b.Fechar()
+}
+
+// Fechar fecha todos os bancos; Da passa a falhar.
+func (bs *Bancos) Fechar() error {
+	bs.mu.Lock()
+	lista := bs.abertos
+	bs.abertos, bs.fechado = map[string]*Banco{}, true
+	bs.mu.Unlock()
+	var errs []error
+	for _, b := range lista {
+		errs = append(errs, b.Fechar())
+	}
+	return errors.Join(errs...)
+}
+
+// unix converte para a coluna inteira (segundos, UTC); zero vira NULL.
+func unix(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.Unix()
+}
+
+func deUnix(n sql.NullInt64) time.Time {
+	if !n.Valid || n.Int64 == 0 {
+		return time.Time{}
+	}
+	return time.Unix(n.Int64, 0)
+}
