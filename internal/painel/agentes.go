@@ -3,6 +3,7 @@ package painel
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
@@ -88,3 +89,88 @@ func (p *Painel) AcoesAgentes(w http.ResponseWriter, r *http.Request) {
 }
 
 func soEscritas(r *http.Request) bool { return r.URL.Query().Get("so") == "escritas" }
+
+// vistaComAcesso é o bloco "Com acesso" de Agentes: os conectores OAuth
+// autorizados e os tokens de stream, cada um com Revogar.
+type vistaComAcesso struct {
+	Conectores []itemConector
+	Tokens     []itemToken
+	Erro       string
+}
+
+type itemConector struct {
+	ClientID string
+	Nome     string
+	Info     string
+}
+
+func (p *Painel) vistaComAcesso(ctx context.Context, contaID string) vistaComAcesso {
+	v := vistaComAcesso{}
+	t := p.vistaTokens(ctx, contaID, false)
+	v.Tokens, v.Erro = t.Itens, t.Erro
+	if p.OAuth == nil {
+		return v
+	}
+	lista, err := p.OAuth.Conectores(ctx, contaID)
+	if err != nil {
+		p.Log.Error("painel: listar conectores", "conta", contaID, "erro", err)
+		v.Erro = "Não foi possível ler os conectores. Tente de novo."
+		return v
+	}
+	agora := time.Now()
+	for _, c := range lista {
+		it := itemConector{ClientID: c.ClientID, Nome: c.Nome}
+		if it.Nome == "" {
+			it.Nome = c.Site
+		}
+		if it.Nome == "" {
+			it.Nome = "Conector sem nome"
+		}
+		var partes []string
+		if c.Site != "" && c.Site != it.Nome {
+			partes = append(partes, c.Site)
+		}
+		if !c.AutorizadoEm.IsZero() {
+			partes = append(partes, "autorizado em "+c.AutorizadoEm.In(mensagens.Brasilia).Format("02/01"))
+		}
+		if c.UsadoEm.IsZero() {
+			partes = append(partes, "ainda não usado")
+		} else {
+			partes = append(partes, "usado "+haQuanto(c.UsadoEm, agora))
+		}
+		it.Info = strings.Join(partes, " · ")
+		v.Conectores = append(v.Conectores, it)
+	}
+	return v
+}
+
+// RevogarConector corta na hora o acesso de um conector OAuth à conta (os
+// tokens de acesso e de refresh dele). Com htmx devolve o bloco "Com acesso";
+// sem, volta para Agentes.
+func (p *Painel) RevogarConector(w http.ResponseWriter, r *http.Request) {
+	if !mesmaOrigem(w, r) {
+		return
+	}
+	c, ok := p.conta(w, r)
+	if !ok {
+		return
+	}
+	if p.OAuth == nil {
+		http.NotFound(w, r)
+		return
+	}
+	cliente := r.FormValue("cliente")
+	_, err := p.OAuth.RevogarConector(r.Context(), c.ID, cliente)
+	if err != nil {
+		p.Log.Error("painel: revogar conector", "conta", c.ID, "erro", err)
+	}
+	if !htmx(r) {
+		http.Redirect(w, r, "/agentes", http.StatusSeeOther)
+		return
+	}
+	v := p.vistaComAcesso(r.Context(), c.ID)
+	if err != nil {
+		v.Erro = "Não foi possível revogar. Tente de novo."
+	}
+	p.fragmento(w, "agentes", "com-acesso", v)
+}

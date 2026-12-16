@@ -17,7 +17,7 @@
 </head>
 <body>
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
-<main id="conteudo" class="pagina">
+<main id="conteudo" class="pagina{{if not .Secao}} pagina-avulsa{{end}}">
 {{block "conteudo" .}}{{end}}
 </main>
 {{if .Secao}}{{template "barra" .Secao}}{{end}}

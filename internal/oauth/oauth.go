@@ -81,6 +81,8 @@ type Servico struct {
 	mu      sync.Mutex
 	pedidos map[string]pedido
 	codigos map[string]codigo
+	// usos é a última gravação de "usado em" por conta e cliente.
+	usos map[chaveUso]time.Time
 }
 
 // Novo abre o hub.db e aplica o schema das tabelas OAuth.
@@ -123,14 +125,14 @@ func Novo(o Opcoes) (*Servico, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + schemaAutorizacoes); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema oauth: %w", err)
 	}
 	return &Servico{
 		db: db, contas: o.Contas, bases: bases, callbacks: o.Callbacks,
 		acesso: o.DuracaoAcesso, refresh: o.DuracaoRefresh, log: o.Log,
-		pedidos: map[string]pedido{}, codigos: map[string]codigo{},
+		pedidos: map[string]pedido{}, codigos: map[string]codigo{}, usos: map[chaveUso]time.Time{},
 	}, nil
 }
 

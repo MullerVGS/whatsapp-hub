@@ -29,6 +29,19 @@ type Situacao struct {
 	Codigo   string
 	// Aviso explica o último problema (código expirado, sessão encerrada no celular…).
 	Aviso string
+	// Numero é o telefone da conta pareada, só dígitos com DDI (vazio se não pareada).
+	Numero string
+	// Ban é o ban temporário em vigor (nil sem ban).
+	Ban *Ban
+}
+
+// Ban é um ban temporário do WhatsApp em vigor.
+type Ban struct {
+	// Codigo é o motivo que o WhatsApp mandou (101 muitos desconhecidos, 102
+	// bloqueios, 103 grupos, 104 mesma mensagem, 106 lista de transmissão).
+	Codigo int
+	// Ate é quando o ban acaba; zero se o WhatsApp não informou.
+	Ate time.Time
 }
 
 // Gerente mantém um cliente por conta e um supervisor por conta pareada, que
@@ -101,6 +114,9 @@ type sessao struct {
 	deslogado  bool
 	parado     bool // outra conexão assumiu: não reconectar até reiniciar
 	banidaAte  time.Time
+	// ban é o último ban temporário, até a próxima conexão.
+	ban        *Ban
+	removida   bool
 	pareamento *pareamento
 	aviso      string
 
@@ -260,8 +276,14 @@ func (g *Gerente) Situacao(contaID string) Situacao {
 		return Situacao{}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return g.situacao(s)
+	sit := g.situacao(s)
+	c := s.cliente
+	s.mu.Unlock()
+	if sit.Pareado {
+		// A agenda pode travar o cliente: fora de s.mu.
+		_ = g.protegido(contaID, func() error { sit.Numero = c.Agenda().Proprio().User; return nil })
+	}
+	return sit
 }
 
 func (g *Gerente) situacao(s *sessao) Situacao {
@@ -270,6 +292,10 @@ func (g *Gerente) situacao(s *sessao) Situacao {
 	sit := Situacao{Pareado: e.Pareado, Conectado: e.Conectado, Aviso: s.aviso}
 	if p := s.pareamento; p != nil {
 		sit.Pareando, sit.QR, sit.Codigo = true, p.qr, p.codigo
+	}
+	if b := s.ban; b != nil && (b.Ate.IsZero() || time.Now().Before(b.Ate)) {
+		copia := *b
+		sit.Ban = &copia
 	}
 	return sit
 }
@@ -404,6 +430,9 @@ func (g *Gerente) acompanharPareamento(s *sessao, p *pareamento, eventos <-chan 
 	switch fim {
 	case FimSucesso:
 		g.log.Info("pareada", "conta", s.id)
+		if err := g.contas.MarcarPareada(context.Background(), s.id, time.Now()); err != nil {
+			g.log.Warn("guardar data do pareamento", "conta", s.id, "erro", err)
+		}
 		g.iniciarSupervisor(s)
 	case FimExpirou:
 		g.log.Info("pareamento expirou", "conta", s.id)
@@ -436,6 +465,57 @@ func (g *Gerente) Desparear(ctx context.Context, contaID string) error {
 		return err
 	}
 	g.log.Info("despareada", "conta", contaID)
+	if err := g.contas.MarcarPareada(ctx, contaID, time.Time{}); err != nil {
+		g.log.Warn("apagar data do pareamento", "conta", contaID, "erro", err)
+	}
+	return nil
+}
+
+// Remover desliga a conta de vez, para apagá-la: encerra a supervisão e o
+// pareamento, faz logout se houver número pareado (o celular deixa de
+// listar o aparelho), fecha o cliente e esquece a sessão. Um logout que
+// falha volta como erro, mas o cliente é fechado e esquecido do mesmo jeito.
+func (g *Gerente) Remover(ctx context.Context, contaID string) error {
+	g.mu.Lock()
+	s, ok := g.sessoes[contaID]
+	g.mu.Unlock()
+	if !ok {
+		if _, err := os.Stat(filepath.Join(g.contas.Pasta(contaID), ArquivoSessao)); err != nil {
+			return nil // nunca pareou: não há o que desligar
+		}
+		var err error
+		if s, err = g.sessao(contaID); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	s.removida = true
+	if s.pareamento != nil {
+		s.pareamento.cancel()
+		s.pareamento = nil
+	}
+	s.mu.Unlock()
+	g.pararSupervisor(s)
+	s.mu.Lock()
+	c := s.cliente
+	s.mu.Unlock()
+	var pareado bool
+	_ = g.protegido(contaID, func() error { pareado = c.Estado().Pareado; return nil })
+	var err error
+	if pareado {
+		err = g.protegido(contaID, func() error { return c.Desparear(ctx) })
+	}
+	_ = g.protegido(contaID, func() error { c.Fechar(); return nil })
+	g.mu.Lock()
+	if g.sessoes[contaID] == s {
+		delete(g.sessoes, contaID)
+	}
+	g.mu.Unlock()
+	if err != nil {
+		g.log.Warn("logout ao remover a conta", "conta", contaID, "erro", err)
+		return err
+	}
+	g.log.Info("conta removida das sessões", "conta", contaID)
 	return nil
 }
 
@@ -477,6 +557,7 @@ func (g *Gerente) tratarSessao(s *sessao, c Cliente, evt any) bool {
 		g.log.Info("conectada", "conta", s.id)
 		s.queda = false
 		s.aviso = ""
+		s.ban = nil
 	case *events.Disconnected:
 		g.log.Warn("conexão caiu", "conta", s.id)
 		s.queda = true
@@ -491,7 +572,10 @@ func (g *Gerente) tratarSessao(s *sessao, c Cliente, evt any) bool {
 	case *events.TemporaryBan:
 		g.log.Warn("ban temporário", "conta", s.id, "codigo", v.Code.String(), "expira", v.Expire.String())
 		s.banidaAte = time.Now().Add(v.Expire)
-		s.aviso = "Ban temporário do WhatsApp: " + v.String()
+		s.ban = &Ban{Codigo: int(v.Code)}
+		if v.Expire > 0 {
+			s.ban.Ate = s.banidaAte
+		}
 	case *events.ClientOutdated:
 		g.log.Error("cliente desatualizado", "conta", s.id)
 		s.aviso = "O serviço precisa de atualização para conectar."
@@ -505,7 +589,7 @@ func (g *Gerente) tratarSessao(s *sessao, c Cliente, evt any) bool {
 func (g *Gerente) iniciarSupervisor(s *sessao) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.supCancel != nil || g.ctx.Err() != nil {
+	if s.supCancel != nil || s.removida || g.ctx.Err() != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(g.ctx)

@@ -4,17 +4,23 @@
 {{define "estado-sessao"}}{{if .Conectado}}conectado{{else if .Pareado}}reconectando{{else if .Pareando}}pareando{{else}}sem-numero{{end}}{{end}}
 
 {{define "sessao"}}<div id="sessao" class="sessao" data-estado="{{template "estado-sessao" .}}"
-{{- if .Atualizar}} hx-get="/sessao" hx-trigger="every {{.Intervalo}}" hx-vals='{"versao": "{{.Versao}}"}' hx-swap="outerHTML"{{end}}>
+{{- if .Atualizar}} hx-get="/sessao" hx-trigger="every {{.Intervalo}}" hx-vals='{"versao": "{{.Versao}}", "estado": "{{template "estado-sessao" .}}"}' hx-swap="outerHTML"{{end}}>
 {{- if .Pareado}}
 <section class="cartao" aria-labelledby="estado-numero">
 {{- if .Conectado}}
 {{template "estado" (dict "Tipo" "ok" "Texto" "Conectado" "Grande" true "Id" "estado-numero")}}
-<p class="texto-corpo">Os agentes que você autorizar já enxergam este número. Para desligar, use Desparear em <a href="/ajustes">Ajustes</a>.</p>
 {{- else}}
 {{template "estado" (dict "Tipo" "aviso" "Texto" "Pareado, conectando…" "Grande" true "Id" "estado-numero")}}
 <p class="texto-corpo">O número está pareado e o servidor está reconectando. Não precisa fazer nada.</p>
 {{- end}}
+<dl class="dados">
+{{with .Telefone}}<div class="dado"><dt>Número</dt><dd>{{.}}</dd></div>{{end}}
+<div class="dado"><dt>Último evento</dt><dd>{{.UltimoEvento}}</dd></div>
+{{with .PareadoDesde}}<div class="dado"><dt>Pareado desde</dt><dd>{{.}}</dd></div>{{end}}
+<div class="dado"><dt>Histórico</dt><dd>{{.Historico}}</dd></div>
+</dl>
 </section>
+{{range .Avisos}}{{template "aviso" (dict "Titulo" .Titulo "Texto" .Texto)}}{{end}}
 {{with .Aviso}}{{template "aviso" (dict "Titulo" .)}}{{end}}
 {{with .Erro}}{{template "aviso" (dict "Tipo" "vermelho" "Titulo" .)}}{{end}}
 {{- else}}
@@ -75,7 +81,7 @@
 {{if .Conectado}}{{template "estado" (dict "Tipo" "ok" "Texto" "Conectado")}}{{else}}{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareado, conectando…")}}{{end}}
 <p class="texto-apoio">Desparear desliga este aparelho do seu WhatsApp. O histórico continua aqui.</p>
 <form method="post" action="/desparear" hx-post="/desparear" hx-target="#sessao-ajustes" hx-swap="outerHTML" hx-confirm="Desparear este número? As mensagens guardadas ficam." hx-disabled-elt="find button">
-{{template "botao" (dict "Texto" "Desparear número" "Tipo" "perigo" "Type" "submit" "Largo" true)}}
+{{template "botao" (dict "Texto" "Desparear número" "Tipo" "secundario" "Type" "submit" "Largo" true)}}
 </form>
 {{- else}}
 {{if .Pareando}}{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareamento em andamento")}}{{else}}{{template "estado" (dict "Tipo" "neutro" "Texto" "Nenhum número pareado")}}{{end}}

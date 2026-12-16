@@ -55,6 +55,10 @@ svg { flex: none; }
   flex-direction: column;
   gap: var(--esp-4);
 }
+/* Página sem a barra (consentimento do OAuth, conta apagada). */
+.pagina-avulsa { padding-bottom: calc(var(--esp-6) + env(safe-area-inset-bottom)); }
+.destaque { display: inline-block; padding: 2px var(--esp-2); border-radius: var(--raio-botao); background: var(--acento-fundo); color: var(--acento); font-weight: 600; }
+.texto-corpo strong:not(.destaque) { color: var(--texto); font-weight: 600; }
 
 .barra {
   position: fixed;
@@ -247,6 +251,9 @@ a.linha:hover { color: var(--texto); background: var(--superficie-2); }
 .botao-perigo { border-color: var(--perigo-borda); color: var(--perigo-texto); }
 .botao-perigo:hover { background: var(--perigo-fundo); color: var(--perigo-texto); }
 .botao-largo { width: 100%; }
+.botao-apagar { min-height: var(--campo-altura); background: var(--perigo-botao); color: var(--texto-sobre-perigo); }
+.botao-apagar:hover { background: var(--perigo-botao-hover); color: var(--texto-sobre-perigo); }
+.botao-apagar[disabled], .botao-apagar[disabled]:hover { opacity: 1; background: var(--desligado-fundo); color: var(--desligado-texto); }
 .botao[disabled], .botao[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 
 /* Copiar */
@@ -629,7 +636,7 @@ a.linha:hover { color: var(--texto); background: var(--superficie-2); }
 
 /* Ajustes: tokens de stream */
 .token form { flex: none; }
-.token-info { white-space: normal; }
+.token-info, .conector-info { white-space: normal; }
 .token-novo {
   margin: var(--esp-3) var(--esp-cartao) 0;
   padding: var(--esp-3);
@@ -686,3 +693,26 @@ a.linha:hover { color: var(--texto); background: var(--superficie-2); }
 .escolha-item input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--acento); }
 .escolha-nome { flex: 1; min-width: 0; font-size: var(--tipo-14); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .escolha-tipo { flex: none; font-size: var(--tipo-12); color: var(--apoio); }
+
+/* Início: atividade */
+.atividade-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--esp-2); }
+.atividade-numero {
+  font-family: var(--fonte-titulo);
+  font-size: var(--tipo-destaque);
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.grafico {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--esp-2);
+  align-items: end;
+}
+.grafico-dia { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.grafico-trilho { width: 100%; height: var(--grafico-altura); display: flex; align-items: flex-end; }
+.grafico-barra { width: 100%; min-height: 2px; border-radius: 6px 6px 3px 3px; background: var(--grafico); }
+.grafico-hoje .grafico-barra { background: var(--acento); }
+.grafico-rotulo { font-size: var(--tipo-11); color: var(--apoio); }

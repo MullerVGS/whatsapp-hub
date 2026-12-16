@@ -72,6 +72,19 @@
     });
   });
 
+  // Confirmação digitada: o botão [data-confirma="#campo"] só fica ativo
+  // quando o campo tem exatamente a frase do data-frase dele. Sem JS o
+  // servidor confere do mesmo jeito.
+  function conferirFrase(botao) {
+    var campo = document.querySelector(botao.getAttribute('data-confirma'));
+    if (campo) botao.disabled = campo.value.trim() !== campo.getAttribute('data-frase');
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-confirma]'), conferirFrase);
+  document.addEventListener('input', function (ev) {
+    if (!ev.target.matches('[data-frase]')) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-confirma]'), conferirFrase);
+  });
+
   document.addEventListener('click', function (ev) {
     var botao = ev.target.closest('[data-copiar]');
     if (!botao) return;

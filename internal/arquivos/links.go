@@ -69,6 +69,17 @@ func (s *Servico) limparLinks() {
 	}
 }
 
+// EsquecerConta invalida os links de download e upload da conta (ao apagá-la).
+func (s *Servico) EsquecerConta(conta string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for t, l := range s.links {
+		if l.conta == conta {
+			delete(s.links, t)
+		}
+	}
+}
+
 // pegar devolve o link válido do tipo; chame com s.mu.
 func (s *Servico) pegar(token string, tipo tipoLink) *link {
 	if !reToken.MatchString(token) {

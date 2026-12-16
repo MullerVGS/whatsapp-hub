@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+	"github.com/MullerVGS/whatsapp-hub/internal/painel/estaticos"
 )
 
 // A base visual tem uma fonte só, estaticos/tokens.css: fora dela, nenhum
@@ -22,32 +25,43 @@ var (
 // Fora da regra: os tokens e o htmx, que é código de terceiros.
 var foraDaRegra = map[string]bool{"estaticos/tokens.css": true, "estaticos/htmx.min.js": true, "estaticos/htmx.LICENSE": true}
 
+// fontes são os arquivos varridos: os modelos do painel, os estáticos e a
+// página de consentimento do OAuth, que usa a mesma base.
+var fontes = map[string]fs.FS{"": arquivos, "estaticos/": estaticos.FS, "oauth/": oauth.Modelos}
+
 func TestEstiloSemLiterais(t *testing.T) {
 	var culpados []string
-	_ = fs.WalkDir(arquivos, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || foraDaRegra[p] {
+	for prefixo, fsys := range fontes {
+		varrer(fsys, prefixo, &culpados)
+	}
+	if len(culpados) > 0 {
+		t.Fatalf("literais fora de tokens.css:\n%s", strings.Join(culpados, "\n"))
+	}
+}
+
+func varrer(fsys fs.FS, prefixo string, culpados *[]string) {
+	_ = fs.WalkDir(fsys, ".", func(nome string, d fs.DirEntry, err error) error {
+		p := prefixo + nome
+		if err != nil || d.IsDir() || foraDaRegra[p] || strings.HasSuffix(p, ".go") {
 			return err
 		}
-		b, _ := arquivos.ReadFile(p)
+		b, _ := fs.ReadFile(fsys, nome)
 		texto := string(b)
 		if strings.HasSuffix(p, ".js") {
 			texto = comentarioJS.ReplaceAllString(texto, "")
 		}
 		for i, linha := range strings.Split(texto, "\n") {
 			if c := corLiteral.FindString(linha); c != "" {
-				culpados = append(culpados, p+":"+strconv.Itoa(i+1)+" cor "+c)
+				*culpados = append(*culpados, p+":"+strconv.Itoa(i+1)+" cor "+c)
 			}
 			if strings.HasSuffix(p, ".css") {
 				if f := fonteLiteral.FindString(semVar.ReplaceAllString(linha, "")); f != "" {
-					culpados = append(culpados, p+":"+strconv.Itoa(i+1)+" fonte "+f)
+					*culpados = append(*culpados, p+":"+strconv.Itoa(i+1)+" fonte "+f)
 				}
 			}
 		}
 		return nil
 	})
-	if len(culpados) > 0 {
-		t.Fatalf("literais fora de tokens.css:\n%s", strings.Join(culpados, "\n"))
-	}
 }
 
 // O teste pega mesmo uma cor ou fonte solta.

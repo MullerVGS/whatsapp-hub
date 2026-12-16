@@ -41,6 +41,19 @@
 <div id="tokens-stream">{{template "tokens" .Dados.Tokens}}</div>
 
 {{template "sessao-ajustes" .Dados.Sessao}}
+
+{{with .Dados.Apagar}}<section class="cartao cartao-perigo" aria-labelledby="apagar-conta" id="apagar">
+{{template "titulo-cartao" (dict "Titulo" "Apagar conta" "Id" "apagar-conta")}}
+<p class="texto-corpo">Apaga sessão, mensagens, agentes e tokens. Não tem volta. Para confirmar, digite:</p>
+{{template "copiar" (dict "Valor" .Frase "Rotulo" "frase de confirmação" "Tipo" "secundario")}}
+<form class="campo" method="post" action="/ajustes/apagar">
+<label class="oculto-visual" for="frase">Frase de confirmação</label>
+<input class="campo-entrada" id="frase" name="frase" type="text" value="{{.Digitado}}" placeholder="Cole ou digite a frase" autocomplete="off" autocapitalize="none" spellcheck="false" required
+  data-frase="{{.Frase}}"{{if .Erro}} aria-invalid="true" aria-describedby="frase-erro"{{end}}>
+{{with .Erro}}<p class="campo-erro" id="frase-erro" role="alert">{{.}}</p>{{end}}
+<button class="botao botao-apagar botao-largo" type="submit" data-confirma="#frase">Apagar minha conta</button>
+</form>
+</section>{{end}}
 {{end}}
 
 {{/* tokens: bloco "Tokens de stream", trocado pelo htmx ao criar e revogar (POST /ajustes/tokens e

@@ -81,6 +81,7 @@ func (s *Servico) Exigir(next http.Handler) http.Handler {
 			s.recusarToken(w, r, http.StatusForbidden, "insufficient_scope", "Required scope: "+Escopo)
 			return
 		}
+		s.marcarUso(r.Context(), a.Conta.ID, a.ClienteID)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chaveAcesso{}, a)))
 	})
 }
