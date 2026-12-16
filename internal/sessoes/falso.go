@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -29,6 +30,12 @@ type Falso struct {
 	panicar     int
 	conexoes    int
 	despareadas int
+
+	// Agenda simulada.
+	proprio  types.JID
+	lids     map[string]string // usuário LID → usuário telefone
+	contatos map[types.JID]types.ContactInfo
+	grupos   map[types.JID]string
 }
 
 // Falsos guarda os clientes falsos criados, por conta, para o teste comandá-los.
@@ -73,7 +80,7 @@ func (fs *Falsos) Criados(contaID string) int {
 func FabricaFalsa() Fabrica { return NovosFalsos().Fabrica() }
 
 func novoFalso(pasta string) *Falso {
-	f := &Falso{pasta: pasta}
+	f := &Falso{pasta: pasta, lids: map[string]string{}, contatos: map[types.JID]types.ContactInfo{}, grupos: map[types.JID]string{}}
 	if _, err := os.Stat(f.arquivo()); err == nil {
 		f.estado.Pareado = true
 	}
@@ -81,6 +88,10 @@ func novoFalso(pasta string) *Falso {
 }
 
 func (f *Falso) arquivo() string { return filepath.Join(f.pasta, ArquivoSessao) }
+
+// Emitir entrega um evento do whatsmeow (*events.Message, *events.HistorySync,
+// *events.Archive…) ao handler, de forma síncrona, como o cliente real.
+func (f *Falso) Emitir(evt any) { f.emitir(evt) }
 
 func (f *Falso) emitir(evt any) {
 	f.mu.Lock()
@@ -229,4 +240,84 @@ func (f *Falso) Despareadas() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.despareadas
+}
+
+// DefinirProprio define o número da conta (JID de telefone).
+func (f *Falso) DefinirProprio(jid types.JID) {
+	f.mu.Lock()
+	f.proprio = jid.ToNonAD()
+	f.mu.Unlock()
+}
+
+// MapearLID ensina ao store que o LID é daquele telefone.
+func (f *Falso) MapearLID(lid, telefone types.JID) {
+	f.mu.Lock()
+	f.lids[lid.User] = telefone.User
+	f.mu.Unlock()
+}
+
+// DefinirContato grava os nomes de um contato, como a agenda do store.
+func (f *Falso) DefinirContato(jid types.JID, c types.ContactInfo) {
+	c.Found = true
+	f.mu.Lock()
+	f.contatos[jid.ToNonAD()] = c
+	f.mu.Unlock()
+}
+
+// DefinirGrupo dá o nome que NomeGrupo devolve para o grupo.
+func (f *Falso) DefinirGrupo(jid types.JID, nome string) {
+	f.mu.Lock()
+	f.grupos[jid] = nome
+	f.mu.Unlock()
+}
+
+func (f *Falso) Agenda() Agenda { return f }
+
+func (f *Falso) Proprio() types.JID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.proprio
+}
+
+func (f *Falso) TelefoneDoLID(_ context.Context, lid types.JID) (types.JID, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pn, ok := f.lids[lid.User]
+	if !ok {
+		return types.JID{}, false
+	}
+	return types.NewJID(pn, types.DefaultUserServer), true
+}
+
+func (f *Falso) MapaLID(context.Context) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := make(map[string]string, len(f.lids))
+	for k, v := range f.lids {
+		m[k] = v
+	}
+	return m, nil
+}
+
+func (f *Falso) Contato(_ context.Context, jid types.JID) (types.ContactInfo, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.contatos[jid.ToNonAD()]
+	return c, ok
+}
+
+func (f *Falso) Contatos(context.Context) (map[types.JID]types.ContactInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := make(map[types.JID]types.ContactInfo, len(f.contatos))
+	for k, v := range f.contatos {
+		m[k] = v
+	}
+	return m, nil
+}
+
+func (f *Falso) NomeGrupo(_ context.Context, grupo types.JID) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.grupos[grupo]
 }

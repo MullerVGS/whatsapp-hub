@@ -14,6 +14,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
@@ -53,7 +54,7 @@ func FabricaWhatsmeow(log *slog.Logger) Fabrica {
 			db.Close()
 			return nil, fmt.Errorf("ler dispositivo: %w", err)
 		}
-		w := &clienteWA{container: container, log: wl}
+		w := &clienteWA{container: container, db: db, log: wl}
 		w.cli = w.novoCliente(dev)
 		return w, nil
 	}
@@ -61,6 +62,7 @@ func FabricaWhatsmeow(log *slog.Logger) Fabrica {
 
 type clienteWA struct {
 	container *sqlstore.Container
+	db        *sql.DB
 	log       waLog.Logger
 
 	mu      sync.Mutex
@@ -229,6 +231,78 @@ func (w *clienteWA) Desparear(ctx context.Context) error {
 }
 
 func (w *clienteWA) Desconectar() { w.atual().Disconnect() }
+
+func (w *clienteWA) Agenda() Agenda { return w }
+
+func (w *clienteWA) Proprio() types.JID {
+	if id := w.atual().Store.ID; id != nil {
+		return id.ToNonAD()
+	}
+	return types.JID{}
+}
+
+func (w *clienteWA) TelefoneDoLID(ctx context.Context, lid types.JID) (types.JID, bool) {
+	// O mapa é do container: vale mesmo antes de o dispositivo estar pareado.
+	pn, err := w.container.LIDMap.GetPNForLID(ctx, lid.ToNonAD())
+	if err != nil || pn.IsEmpty() {
+		return types.JID{}, false
+	}
+	return pn.ToNonAD(), true
+}
+
+// MapaLID lê a tabela do store direto: a interface do whatsmeow não lista o mapa.
+func (w *clienteWA) MapaLID(ctx context.Context) (map[string]string, error) {
+	rows, err := w.db.QueryContext(ctx, `SELECT lid, pn FROM whatsmeow_lid_map`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string]string{}
+	for rows.Next() {
+		var lid, pn string
+		if err := rows.Scan(&lid, &pn); err != nil {
+			return nil, err
+		}
+		if lid != "" && pn != "" {
+			m[lid] = pn
+		}
+	}
+	return m, rows.Err()
+}
+
+func (w *clienteWA) Contato(ctx context.Context, jid types.JID) (types.ContactInfo, bool) {
+	st := w.atual().Store
+	if st.Contacts == nil {
+		return types.ContactInfo{}, false
+	}
+	c, err := st.Contacts.GetContact(ctx, jid.ToNonAD())
+	if err != nil || !c.Found {
+		return types.ContactInfo{}, false
+	}
+	return c, true
+}
+
+func (w *clienteWA) Contatos(ctx context.Context) (map[types.JID]types.ContactInfo, error) {
+	st := w.atual().Store
+	if st.Contacts == nil {
+		return nil, nil
+	}
+	return st.Contacts.GetAllContacts(ctx)
+}
+
+func (w *clienteWA) NomeGrupo(ctx context.Context, grupo types.JID) string {
+	cli := w.atual()
+	if !cli.IsConnected() {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	info, err := cli.GetGroupInfo(ctx, grupo)
+	if err != nil || info == nil {
+		return ""
+	}
+	return info.Name
+}
 
 func (w *clienteWA) Fechar() {
 	w.atual().Disconnect()

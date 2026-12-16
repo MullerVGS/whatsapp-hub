@@ -52,8 +52,21 @@ type Gerente struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu      sync.Mutex
-	sessoes map[string]*sessao
+	mu       sync.Mutex
+	sessoes  map[string]*sessao
+	ouvintes []Ouvinte
+}
+
+// Ouvinte recebe todos os eventos de cada conta, fora das travas do gerente,
+// com a agenda do cliente que os emitiu. É chamado de forma síncrona, na ordem
+// em que o cliente entrega; um pânico nele é recuperado e não afeta a conta.
+type Ouvinte func(contaID string, agenda Agenda, evt any)
+
+// Ouvir registra um ouvinte; chame antes de Iniciar e de qualquer pareamento.
+func (g *Gerente) Ouvir(o Ouvinte) {
+	g.mu.Lock()
+	g.ouvintes = append(g.ouvintes, o)
+	g.mu.Unlock()
 }
 
 // NovoGerente cria o gerente; nenhuma conta conecta antes de Iniciar ou Parear.
@@ -410,10 +423,31 @@ func (g *Gerente) tratarEvento(s *sessao, c Cliente, evt any) {
 			g.log.Error("pânico ao tratar evento", "conta", s.id, "tipo", fmt.Sprintf("%T", evt), "valor", fmt.Sprint(v))
 		}
 	}()
+	if !g.tratarSessao(s, c, evt) {
+		return
+	}
+	g.mu.Lock()
+	ouvintes := g.ouvintes
+	g.mu.Unlock()
+	for _, o := range ouvintes {
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					g.log.Error("pânico num ouvinte de eventos", "conta", s.id, "tipo", fmt.Sprintf("%T", evt), "valor", fmt.Sprint(v), "pilha", string(debug.Stack()))
+				}
+			}()
+			o(s.id, c.Agenda(), evt)
+		}()
+	}
+}
+
+// tratarSessao atualiza o estado da sessão; devolve falso para evento de um
+// cliente já trocado.
+func (g *Gerente) tratarSessao(s *sessao, c Cliente, evt any) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cliente != c {
-		return // evento atrasado de um cliente já trocado
+		return false // evento atrasado de um cliente já trocado
 	}
 	switch v := evt.(type) {
 	case *events.Connected:
@@ -439,9 +473,10 @@ func (g *Gerente) tratarEvento(s *sessao, c Cliente, evt any) {
 		g.log.Error("cliente desatualizado", "conta", s.id)
 		s.aviso = "O serviço precisa de atualização para conectar."
 	default:
-		return
+		return true
 	}
 	s.avisar()
+	return true
 }
 
 func (g *Gerente) iniciarSupervisor(s *sessao) {
