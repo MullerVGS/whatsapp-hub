@@ -325,6 +325,9 @@ func TestSegundaExecucaoNaoDuplica(t *testing.T) {
 	if _, err := a.oauth.Verificar(context.Background(), forkteste.TokenAntigo); err != nil {
 		t.Errorf("token depois da segunda execução: %v", err)
 	}
+	if !r2.OAuth.JaImportado || r2.OAuth.Acessos != 0 || !strings.Contains(r2.String(), "oauth: já estava") {
+		t.Errorf("oauth na segunda execução: %+v\n%s", r2.OAuth, r2.String())
+	}
 
 	// O que chegou ao fork depois entra numa nova rodada, sem mexer no resto.
 	if err := forkteste.Gravar(a.fork.MessagesDB, forkteste.Msg{

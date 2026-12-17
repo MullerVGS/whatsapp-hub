@@ -136,3 +136,5 @@ docker compose run --rm -v /caminho/da/copia:/origem:ro hub importar --email don
 ```
 
 Os arquivos de origem só são lidos (o SQLite trabalha sobre cópias na pasta da conta, levando o `-wal` junto). Rodar de novo não duplica: mensagem com o mesmo id no mesmo chat fica como está, o chat só ganha nome se o dele for provisório e a sessão só é copiada se a conta não tiver outro dispositivo (store vazio é trocado; outro dispositivo é recusado). Cada parte é opcional: sem `--whatsapp-db`, a conta fica sem sessão e os remetentes perdem a ajuda do mapa LID.
+
+O OAuth entra uma vez por conta, numa transação: conta já importada ou que já tem token emitido pelo hub fica como está (`oauth: já estava`), para um token revogado ou renovado depois da virada nunca voltar. Cliente que já existe não é sobrescrito, e token do `oauth.json` que já pertence a outra conta (arquivo da instância errada, `--email` trocado) aborta a importação do OAuth sem gravar nada. A pasta de origem precisa ser legível pelo uid 10001 (uma pasta `0700` do root dá `permission denied`).

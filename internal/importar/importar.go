@@ -68,8 +68,12 @@ func (r Relatorio) String() string {
 	fmt.Fprintf(&b, "chats: %d lidos, %d novos (%d do LID para o telefone)\n", r.Chats, r.ChatsNovos, r.ChatsLIDParaTelefone)
 	fmt.Fprintf(&b, "mensagens: %d lidas, %d novas, %d ignoradas (%s)\n", r.Mensagens, r.MensagensNovas, r.Ignoradas, r.TempoMensagens.Round(time.Millisecond))
 	fmt.Fprintf(&b, "remetentes: %d do LID para o telefone, %d com servidor deduzido pelo tamanho\n", r.RemetentesLIDParaTelefone, r.RemetentesPorTamanho)
-	fmt.Fprintf(&b, "oauth: %d clientes, %d acessos, %d refreshes, %d vencidos (%s)\n",
-		r.OAuth.Clientes, r.OAuth.Acessos, r.OAuth.Refreshes, r.OAuth.Vencidos, r.TempoOAuth.Round(time.Millisecond))
+	if r.OAuth.JaImportado {
+		fmt.Fprintf(&b, "oauth: já estava (conta com OAuth), nada gravado (%s)\n", r.TempoOAuth.Round(time.Millisecond))
+	} else {
+		fmt.Fprintf(&b, "oauth: %d clientes, %d acessos, %d refreshes, %d vencidos (%s)\n",
+			r.OAuth.Clientes, r.OAuth.Acessos, r.OAuth.Refreshes, r.OAuth.Vencidos, r.TempoOAuth.Round(time.Millisecond))
+	}
 	fmt.Fprintf(&b, "tempo total: %s\n", r.Duracao.Round(time.Millisecond))
 	return b.String()
 }
@@ -181,7 +185,7 @@ func Importar(ctx context.Context, o Opcoes) (r Relatorio, err error) {
 			return r, fmt.Errorf("oauth: %w", err)
 		}
 		log.Info("oauth importado", "clientes", r.OAuth.Clientes, "acessos", r.OAuth.Acessos,
-			"refreshes", r.OAuth.Refreshes, "vencidos", r.OAuth.Vencidos)
+			"refreshes", r.OAuth.Refreshes, "vencidos", r.OAuth.Vencidos, "ja_estava", r.OAuth.JaImportado)
 	}
 	return r, nil
 }

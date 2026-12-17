@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 	expira_em INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS oauth_tokens_conta ON oauth_tokens (conta_id, client_id);
+CREATE TABLE IF NOT EXISTS oauth_importacoes (
+	conta_id TEXT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
+	em INTEGER NOT NULL
+);
 `
 
 // Hash é o hash com que tokens e segredos ficam guardados (o mesmo do fork).

@@ -3,16 +3,24 @@ package oauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"strings"
 	"time"
 )
 
-// Importados conta o que ImportarOAuthJSON gravou.
+// Importados conta o que ImportarOAuthJSON gravou. JaImportado diz que a
+// conta já tinha OAuth (importado antes ou emitido pelo hub) e nada foi gravado.
 type Importados struct {
 	Clientes, Acessos, Refreshes, Vencidos int
+	JaImportado                            bool
 }
+
+// ErrTokenDeOutraConta: um token do oauth.json já está no hub preso a outra
+// conta (oauth.json da instância errada ou --email trocado).
+var ErrTokenDeOutraConta = errors.New("token do oauth.json já pertence a outra conta")
 
 type tokenFork struct {
 	ClientID  string   `json:"client_id"`
@@ -23,7 +31,10 @@ type tokenFork struct {
 
 // ImportarOAuthJSON lê o oauth.json de uma instância do fork e grava clientes
 // (mesmo client_id e segredo) e tokens (mesmo hash) presos à conta dada. Os
-// tokens vencidos ficam de fora. Pode rodar de novo: regrava o que já existe.
+// tokens vencidos ficam de fora. Entra uma vez por conta, numa transação: se a
+// conta já foi importada ou já tem token, não grava nada (um token revogado ou
+// renovado depois da virada nunca volta). Cliente que já existe fica como
+// está, e token que já existe noutra conta aborta tudo com ErrTokenDeOutraConta.
 func (s *Servico) ImportarOAuthJSON(ctx context.Context, contaID string, r io.Reader) (Importados, error) {
 	var dados struct {
 		Clients map[string]json.RawMessage `json:"clients"`
@@ -34,20 +45,46 @@ func (s *Servico) ImportarOAuthJSON(ctx context.Context, contaID string, r io.Re
 	if err := json.NewDecoder(r).Decode(&dados); err != nil {
 		return n, fmt.Errorf("oauth.json: %w", err)
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return n, err
+	}
+	defer tx.Rollback()
+	var ja int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM oauth_importacoes WHERE conta_id = ?)
+		OR EXISTS (SELECT 1 FROM oauth_tokens WHERE conta_id = ?)`, contaID, contaID).Scan(&ja); err != nil {
+		return n, err
+	}
+	if ja == 1 {
+		return Importados{JaImportado: true}, nil
+	}
+	agora := time.Now()
 	for id, raw := range dados.Clients {
 		var c Cliente
 		if err := json.Unmarshal(raw, &c); err != nil {
-			return n, fmt.Errorf("cliente %s: %w", id, err)
+			return Importados{}, fmt.Errorf("cliente %s: %w", id, err)
 		}
 		if c.ClientID == "" {
 			c.ClientID = id
 		}
-		if err := s.GravarCliente(ctx, c); err != nil {
-			return n, fmt.Errorf("cliente %s: %w", id, err)
+		segredo := ""
+		if c.ClientSecret != "" {
+			segredo = Hash(c.ClientSecret)
 		}
-		n.Clientes++
+		c.ClientSecret = ""
+		meta, err := json.Marshal(c)
+		if err != nil {
+			return Importados{}, err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO oauth_clientes (client_id, segredo_hash, metadados, criado_em)
+			VALUES (?, NULLIF(?, ''), ?, ?) ON CONFLICT(client_id) DO NOTHING`, c.ClientID, segredo, string(meta), agora.Unix())
+		if err != nil {
+			return Importados{}, fmt.Errorf("cliente %s: %w", id, err)
+		}
+		if k, _ := res.RowsAffected(); k == 1 {
+			n.Clientes++
+		}
 	}
-	agora := time.Now()
 	for tipo, m := range map[string]map[string]tokenFork{"access": dados.Access, "refresh": dados.Refresh} {
 		for hash, t := range m {
 			expira := agora.Add(DuracaoRefreshPadrao)
@@ -58,15 +95,22 @@ func (s *Servico) ImportarOAuthJSON(ctx context.Context, contaID string, r io.Re
 				n.Vencidos++
 				continue
 			}
-			tok := Token{Hash: hash, Tipo: tipo, ContaID: contaID, ClientID: t.ClientID, Escopos: t.Scopes, ExpiraEm: expira}
+			escopos := t.Scopes
+			if len(escopos) == 0 {
+				escopos = []string{Escopo}
+			}
+			resource := ""
 			if t.Resource != nil {
-				tok.Resource = *t.Resource
+				resource = *t.Resource
 			}
-			if len(tok.Escopos) == 0 {
-				tok.Escopos = []string{Escopo}
+			res, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, tipo, conta_id, client_id, escopos, resource, expira_em)
+				VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?) ON CONFLICT(hash) DO NOTHING`,
+				hash, tipo, contaID, t.ClientID, strings.Join(escopos, " "), resource, expira.Unix())
+			if err != nil {
+				return Importados{}, fmt.Errorf("token %s: %w", tipo, err)
 			}
-			if err := s.GravarToken(ctx, tok); err != nil {
-				return n, fmt.Errorf("token %s: %w", tipo, err)
+			if k, _ := res.RowsAffected(); k == 0 {
+				return Importados{}, ErrTokenDeOutraConta
 			}
 			if tipo == "access" {
 				n.Acessos++
@@ -74,6 +118,12 @@ func (s *Servico) ImportarOAuthJSON(ctx context.Context, contaID string, r io.Re
 				n.Refreshes++
 			}
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_importacoes (conta_id, em) VALUES (?, ?)`, contaID, agora.Unix()); err != nil {
+		return Importados{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Importados{}, err
 	}
 	return n, nil
 }

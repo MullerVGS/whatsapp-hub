@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -494,6 +496,87 @@ func TestTokenNoFormatoDoForkEAceito(t *testing.T) {
 	}
 	if r := a.form(t, "/revoke", url.Values{"token": {"x"}, "client_id": {chatgpt}, "client_secret": {"outro"}}); r.status != http.StatusUnauthorized {
 		t.Fatalf("segredo errado aceito: %d", r.status)
+	}
+}
+
+func importarFixture(t *testing.T, a *ambiente, contaID string) (oauth.Importados, error) {
+	t.Helper()
+	f, err := os.Open("testdata/oauth-fork.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	return a.auth.ImportarOAuthJSON(t.Context(), contaID, f)
+}
+
+// Um refresh renovado (ou um acesso revogado) depois da virada não volta
+// quando o importar roda de novo: o OAuth entra uma vez por conta.
+func TestImportarOAuthNaoRessuscitaToken(t *testing.T) {
+	a := subir(t)
+	conta, err := a.contas.ObterOuCriar(t.Context(), "arthur@exemplo.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importarFixture(t, a, conta.ID); err != nil {
+		t.Fatal(err)
+	}
+	claude := "0b6f1c1e-7a52-4d0e-9c0b-1f7e5a3d2c10"
+	velho := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"refresh-do-fork-fixture"}, "client_id": {claude}}
+	if r := a.form(t, "/token", velho); r.status != http.StatusOK {
+		t.Fatalf("refresh do fork: %d %s", r.status, r.corpo)
+	}
+	n, err := importarFixture(t, a, conta.ID)
+	if err != nil || !n.JaImportado || n.Acessos+n.Refreshes+n.Clientes != 0 {
+		t.Fatalf("segunda importação: %+v %v", n, err)
+	}
+	if r := a.form(t, "/token", velho); r.status == http.StatusOK {
+		t.Fatalf("refresh renovado voltou a valer depois da segunda importação")
+	}
+}
+
+// O oauth.json de uma conta importado com o e-mail de outra é recusado e não
+// muda o dono dos tokens.
+func TestImportarOAuthRecusaTokenDeOutraConta(t *testing.T) {
+	a := subir(t)
+	arthur, _ := a.contas.ObterOuCriar(t.Context(), "arthur@exemplo.com")
+	pai, err := a.contas.ObterOuCriar(t.Context(), "pai@exemplo.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importarFixture(t, a, arthur.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importarFixture(t, a, pai.ID); !errors.Is(err, oauth.ErrTokenDeOutraConta) {
+		t.Fatalf("importação na conta errada: %v", err)
+	}
+	if m := a.mcp(t, "acesso-do-fork-fixture").json(t); m["conta"] != arthur.ID {
+		t.Fatalf("token mudou de dono: %v", m)
+	}
+	// Nada ficou marcado: a conta do pai ainda recebe o oauth.json dela.
+	doPai := `{"clients":{},"access":{"` + oauth.Hash("acesso-do-pai") + `":{"client_id":"c","scopes":[],"expires_at":null}},"refresh":{}}`
+	n, err := a.auth.ImportarOAuthJSON(t.Context(), pai.ID, strings.NewReader(doPai))
+	if err != nil || n.JaImportado || n.Acessos != 1 {
+		t.Fatalf("oauth.json do pai depois da recusa: %+v %v", n, err)
+	}
+	if m := a.mcp(t, "acesso-do-pai").json(t); m["conta"] != pai.ID {
+		t.Fatalf("token do pai: %v", m)
+	}
+}
+
+// Conta que já tem token emitido pelo hub não recebe o oauth.json.
+func TestImportarOAuthPulaContaComToken(t *testing.T) {
+	a := subir(t)
+	conta, _ := a.contas.ObterOuCriar(t.Context(), "arthur@exemplo.com")
+	if err := a.auth.GravarToken(t.Context(), oauth.Token{Hash: oauth.Hash("do-hub"), Tipo: "access", ContaID: conta.ID,
+		ClientID: "c", Escopos: []string{oauth.Escopo}, ExpiraEm: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := importarFixture(t, a, conta.ID)
+	if err != nil || !n.JaImportado {
+		t.Fatalf("importação em conta com token: %+v %v", n, err)
+	}
+	if r := a.mcp(t, "acesso-do-fork-fixture"); r.status != http.StatusUnauthorized {
+		t.Fatalf("token do fork entrou numa conta que já tinha OAuth: %d", r.status)
 	}
 }
 
