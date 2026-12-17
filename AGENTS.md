@@ -51,6 +51,7 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 ## Regras
 
 - **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`, ou `NovosFalsos` + `sessoes.NovoGerente` para comandar o falso: concluir pareamento, queda, pânico, reinício); verifique o que as rotas devolvem, não o detalhe interno.
+- Conta = e-mail do `Remote-Email`, salvo `EMAIL_APELIDOS="origem=destino,..."`: `contas.Store.ObterOuCriar` leva a origem à conta do destino (a mesma pessoa por duas bordas, ex. SSO da Zapizi). Origem que já tinha conta própria fica inalcançável (aviso no log ao subir).
 - **`Remote-Email` só é confiável nas rotas atrás do SSO** (painel, `/authorize`, `/login`). Rota com bypass na borda (`/mcp`, `/token`, `/register`, `/revoke`, `/.well-known/*`, `/saude`, `/arquivos/*`, `/stream`) nunca lê esse cabeçalho.
 - **Logs e métricas sem conteúdo de mensagem.** Nem telefone, código ou QR de pareamento.
 - **Nunca pareie nem conecte um número real em teste automatizado**: o whatsmeow real (`FabricaWhatsmeow`) só sobe no `main`.

@@ -78,6 +78,16 @@ func serve() error {
 		return err
 	}
 	defer store.Fechar()
+	sombra, err := store.UsarApelidos(context.Background(), cfg.EmailApelidos)
+	if err != nil {
+		return err
+	}
+	if len(cfg.EmailApelidos) > 0 {
+		log.Info("apelidos de e-mail", "quantos", len(cfg.EmailApelidos))
+	}
+	for _, e := range sombra {
+		log.Warn("e-mail com apelido tem conta própria, que fica inalcançável pelo SSO", "email", e)
+	}
 
 	bk, horario, err := novoBackup(cfg, log)
 	if err != nil {

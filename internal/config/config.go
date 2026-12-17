@@ -18,6 +18,9 @@ type Config struct {
 	URLPublica string
 	// Outros endereços do mesmo serviço (PUBLIC_URL_APELIDOS, separados por vírgula).
 	Apelidos []string
+	// EmailApelidos leva o e-mail que um SSO entrega à conta de outro e-mail
+	// (EMAIL_APELIDOS="origem=destino,..."): a mesma pessoa por duas bordas.
+	EmailApelidos map[string]string
 	// Callbacks OAuth aceitos (OAUTH_ALLOWED_REDIRECT_URIS); vazio = os do fork.
 	Callbacks []string
 	// Validade dos tokens (OAUTH_ACCESS_TTL e OAUTH_REFRESH_TTL, em segundos); zero = padrão.
@@ -41,6 +44,7 @@ func DoAmbiente() Config {
 
 		URLPublica:     strings.TrimSpace(os.Getenv("PUBLIC_URL")),
 		Apelidos:       lista(os.Getenv("PUBLIC_URL_APELIDOS")),
+		EmailApelidos:  pares(os.Getenv("EMAIL_APELIDOS")),
 		Callbacks:      lista(os.Getenv("OAUTH_ALLOWED_REDIRECT_URIS")),
 		DuracaoAcesso:  segundos(os.Getenv("OAUTH_ACCESS_TTL")),
 		DuracaoRefresh: segundos(os.Getenv("OAUTH_REFRESH_TTL")),
@@ -57,6 +61,19 @@ func lista(v string) []string {
 	for _, s := range strings.Split(v, ",") {
 		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// pares lê "a=b,c=d" em minúsculas; par sem os dois lados fica de fora.
+func pares(v string) map[string]string {
+	out := map[string]string{}
+	for _, par := range lista(v) {
+		de, para, ok := strings.Cut(par, "=")
+		de, para = strings.ToLower(strings.TrimSpace(de)), strings.ToLower(strings.TrimSpace(para))
+		if ok && de != "" && para != "" && de != para {
+			out[de] = para
 		}
 	}
 	return out

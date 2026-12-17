@@ -32,6 +32,27 @@ type Conta struct {
 type Store struct {
 	db      *sql.DB
 	dataDir string
+	// apelidos leva um e-mail do SSO à conta de outro (UsarApelidos).
+	apelidos map[string]string
+}
+
+// UsarApelidos faz ObterOuCriar levar cada e-mail de origem à conta do
+// e-mail de destino (a mesma pessoa entrando por outra borda). Chame antes
+// de servir; devolve os e-mails de origem que já têm conta própria, que
+// deixam de ser alcançáveis pelo SSO.
+func (s *Store) UsarApelidos(ctx context.Context, m map[string]string) ([]string, error) {
+	s.apelidos = map[string]string{}
+	var sombra []string
+	for de, para := range m {
+		de, para = strings.ToLower(strings.TrimSpace(de)), strings.ToLower(strings.TrimSpace(para))
+		s.apelidos[de] = para
+		if _, err := s.porEmail(ctx, de); err == nil {
+			sombra = append(sombra, de)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	return sombra, nil
 }
 
 // Abrir cria o diretório de dados, abre o hub.db (WAL) e aplica o schema.
@@ -84,11 +105,15 @@ func (s *Store) Dir() string { return s.dataDir }
 func (s *Store) Pasta(id string) string { return filepath.Join(s.dataDir, "contas", id) }
 
 // ObterOuCriar devolve a conta do e-mail, criando-a (e a pasta) no primeiro acesso.
-// O e-mail é comparado sem diferenciar maiúsculas.
+// O e-mail é comparado sem diferenciar maiúsculas; um e-mail com apelido vai
+// para a conta do destino.
 func (s *Store) ObterOuCriar(ctx context.Context, email string) (Conta, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" {
 		return Conta{}, errors.New("e-mail vazio")
+	}
+	if destino, ok := s.apelidos[email]; ok {
+		email = destino
 	}
 	c, err := s.porEmail(ctx, email)
 	if err == nil {
