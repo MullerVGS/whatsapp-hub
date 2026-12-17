@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -59,6 +60,34 @@ func registrarConfirmar(s *Servico, srv *sdk.Server) {
 		Anotacoes: &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: verdade(false), IdempotentHint: true, OpenWorldHint: verdade(false)},
 		Rodar:     s.readAndConfirm,
 	})
+	srv.AddReceivingMiddleware(apelidoDoFork)
+}
+
+// nomeDoFork é o nome da tool no fork. Clientes que guardaram a lista de
+// tools do fork (o conector do claude.ai, a rotina do Duet) continuam
+// chamando por ele com o argumento desde; apelidoDoFork traduz para
+// read_and_confirm e since. Não entra no tools/list.
+const nomeDoFork = "ler_e_confirmar"
+
+func apelidoDoFork(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, metodo string, req sdk.Request) (sdk.Result, error) {
+		if p, ok := req.GetParams().(*sdk.CallToolParamsRaw); ok && metodo == "tools/call" && p.Name == nomeDoFork {
+			p.Name = acoes.LeituraQueReage
+			var args map[string]json.RawMessage
+			if len(p.Arguments) > 0 && json.Unmarshal(p.Arguments, &args) == nil {
+				if v, ok := args["desde"]; ok {
+					delete(args, "desde")
+					if _, tem := args["since"]; !tem {
+						args["since"] = v
+					}
+					if b, err := json.Marshal(args); err == nil {
+						p.Arguments = b
+					}
+				}
+			}
+		}
+		return next(ctx, metodo, req)
+	}
 }
 
 type argsConfirmar struct {

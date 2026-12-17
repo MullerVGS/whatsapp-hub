@@ -339,3 +339,40 @@ func TestReadAndConfirmAnotacoes(t *testing.T) {
 	}
 	t.Fatal("falta read_and_confirm")
 }
+
+// Cliente com a lista de tools do fork em cache chama ler_e_confirmar com
+// desde; o hub atende como read_and_confirm, sem anunciar o nome antigo.
+func TestReadAndConfirmPeloNomeDoFork(t *testing.T) {
+	e := subirComEventos(t)
+	f := e.parear(t, "a@x.com")
+	f.DefinirGrupo(jTarefas, "Tarefas")
+	tok, _ := e.tokenPeloFluxo(t, "a@x.com")
+	cs := e.conectar(t, tok, "")
+	f.Emitir(evento("T1", jTarefas, jAna, "Ana", txt("de duas horas"), seg(-2*time.Hour)))
+	e.marcar(t, "a@x.com", jTarefas, true)
+	f.Emitir(evento("T2", jTarefas, jAna, "Ana", txt("de uma hora"), seg(-time.Hour)))
+
+	if s := texto(t, cs, "ler_e_confirmar", map[string]any{"chat_jid": tarefas}); !strings.HasPrefix(s, "2 nova(s), ✅ em 2:") {
+		t.Fatalf("pelo nome do fork: %q", s)
+	}
+	if s := texto(t, cs, "read_and_confirm", map[string]any{"chat_jid": tarefas}); s != "Nenhuma mensagem nova." {
+		t.Fatalf("a posição é a mesma do read_and_confirm: %q", s)
+	}
+	desde := seg(-90 * time.Minute).In(mensagens.Brasilia).Format("2006-01-02T15:04:05")
+	r := texto(t, cs, "ler_e_confirmar", map[string]any{"chat_jid": tarefas, "desde": desde})
+	if !strings.HasPrefix(r, "1 nova(s), ✅ em 1:") || !strings.Contains(r, "de uma hora") {
+		t.Fatalf("desde vira since:\n%s", r)
+	}
+	if s := erroDe(t, cs, "ler_e_confirmar", map[string]any{"chat_jid": tarefas, "desde": "ontem"}); !strings.Contains(s, "since inválido") {
+		t.Fatalf("desde inválido: %q", s)
+	}
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "ler_e_confirmar" {
+			t.Fatal("ler_e_confirmar apareceu no tools/list")
+		}
+	}
+}
