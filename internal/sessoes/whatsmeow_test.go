@@ -1,12 +1,14 @@
 package sessoes
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.mau.fi/whatsmeow/types"
@@ -75,5 +77,24 @@ func TestAgendaWhatsmeowLeOStore(t *testing.T) {
 	}
 	if !ag.Proprio().IsEmpty() || ag.NomeGrupo(ctx, types.NewJID("1", types.GroupServer)) != "" {
 		t.Error("sem sessão não há número próprio nem nome de grupo")
+	}
+}
+
+func TestLogWAMascaraNumeros(t *testing.T) {
+	var buf bytes.Buffer
+	l := logWA{log: slog.New(slog.NewTextHandler(&buf, nil)), modulo: "Client"}
+	l.Errorf("Error decrypting message from %s: %v", "5527999991234@s.whatsapp.net", "no session")
+	l.Infof("Successfully paired %s", "5527999991234:12@s.whatsapp.net")
+	l.Warnf("group %s lid %s", "120363012345678901@g.us", "123456789012345@lid")
+	out := buf.String()
+	for _, n := range []string{"5527999991234", "552799999", "120363012345678901", "123456789012345"} {
+		if strings.Contains(out, n) {
+			t.Fatalf("número %q vazou no log: %s", n, out)
+		}
+	}
+	for _, f := range []string{"…1234@s.whatsapp.net", "…1234:12@", "…8901@g.us", "…2345@lid", "no session"} {
+		if !strings.Contains(out, f) {
+			t.Fatalf("esperava %q no log: %s", f, out)
+		}
 	}
 }

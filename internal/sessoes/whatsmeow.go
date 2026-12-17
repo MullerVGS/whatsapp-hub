@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -458,20 +459,28 @@ func (w *clienteWA) Fechar() {
 }
 
 // logWA leva os logs do whatsmeow para o slog, sem o nível Debug (que pode
-// trazer conteúdo de mensagem).
+// trazer conteúdo de mensagem). Info, Warn e Error citam JIDs (falha de
+// decifrar, pareamento), então toda sequência de 8 dígitos ou mais sai
+// mascarada, sobrando os 4 últimos.
 type logWA struct {
 	log    *slog.Logger
 	modulo string
 }
 
+var digitosLongos = regexp.MustCompile(`\d{4,}(\d{4})`)
+
+func mascararNumeros(s string) string {
+	return digitosLongos.ReplaceAllString(s, "…$1")
+}
+
 func (l logWA) Warnf(msg string, args ...any) {
-	l.log.Warn(fmt.Sprintf(msg, args...), "modulo", l.modulo)
+	l.log.Warn(mascararNumeros(fmt.Sprintf(msg, args...)), "modulo", l.modulo)
 }
 func (l logWA) Errorf(msg string, args ...any) {
-	l.log.Error(fmt.Sprintf(msg, args...), "modulo", l.modulo)
+	l.log.Error(mascararNumeros(fmt.Sprintf(msg, args...)), "modulo", l.modulo)
 }
 func (l logWA) Infof(msg string, args ...any) {
-	l.log.Info(fmt.Sprintf(msg, args...), "modulo", l.modulo)
+	l.log.Info(mascararNumeros(fmt.Sprintf(msg, args...)), "modulo", l.modulo)
 }
 func (l logWA) Debugf(string, ...any)     {}
 func (l logWA) Sub(m string) waLog.Logger { return logWA{log: l.log, modulo: l.modulo + "/" + m} }
