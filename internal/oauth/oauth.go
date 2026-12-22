@@ -39,7 +39,8 @@ const (
 	DuracaoAcessoPadrao  = time.Hour
 	DuracaoRefreshPadrao = 90 * 24 * time.Hour
 	duracaoCodigo        = 5 * time.Minute
-	duracaoPedido        = 10 * time.Minute
+	// O pedido espera também o pareamento, quando a conta ainda não tem número.
+	duracaoPedido = 30 * time.Minute
 )
 
 // CallbacksPadrao são os redirect URIs aceitos no fork. Entrada terminada em
@@ -68,6 +69,15 @@ type Opcoes struct {
 	Log            *slog.Logger
 }
 
+// Pareamento liga o consentimento ao número da conta: sem número pareado, o
+// /login mostra a página de pareamento no lugar do botão Autorizar.
+type Pareamento interface {
+	Pareada(contaID string) bool
+	// PaginaParear escreve a página; quando o pareamento conclui, ela recarrega
+	// o /login, que então mostra o consentimento.
+	PaginaParear(w http.ResponseWriter, r *http.Request, c contas.Conta, cliente string)
+}
+
 // Servico atende as rotas OAuth e verifica tokens.
 type Servico struct {
 	db        *sql.DB
@@ -77,6 +87,9 @@ type Servico struct {
 	acesso    time.Duration
 	refresh   time.Duration
 	log       *slog.Logger
+
+	// Pareamento é posto pelo servidor antes de atender; nil não exige número.
+	Pareamento Pareamento
 
 	mu      sync.Mutex
 	pedidos map[string]pedido

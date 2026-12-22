@@ -120,6 +120,9 @@ func (c *completo) fazer(t *testing.T, req *http.Request) (*http.Response, strin
 // como o conector do Claude, e devolve os tokens e o client_id.
 func (c *completo) conectorPeloFluxo(t *testing.T, email, nome string) (acesso, refresh, cliente string) {
 	t.Helper()
+	if !c.gerente.Situacao(c.contaID(t, email)).Pareado {
+		c.pareada(t, email) // o consentimento exige número
+	}
 	callback := callbackClaude
 	if nome == "ChatGPT" {
 		callback = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -390,6 +393,71 @@ func TestPareamentoConcluidoRecarregaAPagina(t *testing.T) {
 	if resp.Header.Get("HX-Refresh") != "" {
 		t.Fatal("polling de quem já estava conectado pediu recarga")
 	}
+}
+
+// Quem conecta um agente sem ter número pareia na própria página de
+// autorização e segue para o consentimento.
+func TestConsentimentoSemNumeroPareiaNaMesmaPagina(t *testing.T) {
+	c := subirCompleto(t)
+	const email = "nova@x.com"
+	login := c.pedidoDeConsentimento(t, email)
+	abrir := func() string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", c.srv.URL+login, nil)
+		req.Header.Set("Remote-Email", email)
+		resp, corpo := c.fazer(t, req)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Frame-Options") != "DENY" {
+			t.Fatalf("GET /login = %d %v", resp.StatusCode, resp.Header)
+		}
+		return corpo
+	}
+
+	pagina := abrir()
+	deve(t, pagina, "Conecte seu número", ">Claude</strong> pediu acesso à conta de nova@x.com", `action="/parear"`, "htmx.min.js")
+	naoDeve(t, pagina, `name="txn"`, "Como funciona", `class="barra"`)
+
+	// O bloco trocado pelo htmx continua no modo da conexão.
+	cab := map[string]string{"HX-Request": "true", "HX-Current-URL": c.srv.URL + login}
+	_, corpo := c.req(t, "POST", "/parear", email, url.Values{"telefone": {"123"}}, cab)
+	deve(t, corpo, "Número inválido")
+	naoDeve(t, corpo, "Como funciona")
+	_, corpo = c.req(t, "POST", "/parear", email, url.Values{"telefone": {"5511912345678"}}, cab)
+	deve(t, corpo, sessoes.CodigoFalso)
+	if err := c.falsos.Da(c.contaID(t, email)).ConcluirPareamento(); err != nil {
+		t.Fatal(err)
+	}
+	esperar(t, "a página recarregar", func() bool {
+		req, _ := http.NewRequest("GET", c.srv.URL+"/sessao?versao=x&estado=pareando", nil)
+		req.Header.Set("Remote-Email", email)
+		req.Header.Set("HX-Request", "true")
+		resp, _ := c.fazer(t, req)
+		return resp.Header.Get("HX-Refresh") == "true"
+	})
+
+	pagina = abrir()
+	deve(t, pagina, "Autorizar", `name="txn"`)
+	naoDeve(t, pagina, `action="/parear"`)
+
+	// Parear de novo (outra aba) também recarrega em vez de parar em "Conectado".
+	req, _ := http.NewRequest("POST", c.srv.URL+"/parear", strings.NewReader("telefone=5511912345678"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Remote-Email", email)
+	req.Header.Set("HX-Request", "true")
+	if resp, _ := c.fazer(t, req); resp.Header.Get("HX-Refresh") != "true" {
+		t.Fatal("parear com número já pareado não recarregou")
+	}
+
+	// Desparear com o consentimento aberto: aprovar volta ao pareamento, sem gastar o pedido.
+	txn, csrf := reTxn.FindStringSubmatch(pagina)[1], reCSRF.FindStringSubmatch(pagina)[1]
+	c.req(t, "POST", "/desparear", email, url.Values{}, nil)
+	req, _ = http.NewRequest("POST", c.srv.URL+"/login", strings.NewReader(url.Values{"txn": {txn}, "csrf": {csrf}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Remote-Email", email)
+	req.Header.Set("Cookie", "consentimento="+csrf)
+	if resp, _ := c.fazer(t, req); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != principal+login {
+		t.Fatalf("POST sem número = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	deve(t, abrir(), "Conecte seu número")
 }
 
 func TestRevogarConectorInvalidaNaHora(t *testing.T) {

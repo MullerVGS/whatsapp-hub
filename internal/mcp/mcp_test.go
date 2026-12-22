@@ -211,6 +211,10 @@ var (
 // como o conector do Claude.
 func (a *ambiente) tokenPeloFluxo(t *testing.T, email string) (token, clienteID string) {
 	t.Helper()
+	// O consentimento só aparece para conta com número pareado.
+	if _, c := a.banco(t, email); a.ger != nil && !a.ger.Situacao(c.ID).Pareado {
+		a.parear(t, email)
+	}
 	corpo, _ := json.Marshal(map[string]any{
 		"redirect_uris": []string{callbackClaude}, "token_endpoint_auth_method": "none", "client_name": "Claude",
 	})
@@ -389,6 +393,7 @@ func TestFluxoOAuthIsolaContas(t *testing.T) {
 func TestListMessagesFormato(t *testing.T) {
 	a := subir(t)
 	a.povoar(t)
+	a.parear(t, "a@x.com")
 	cs := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
 
 	got := texto(t, cs, "list_messages", map[string]any{"chat_jid": bruno})
@@ -478,6 +483,7 @@ func TestListMessagesFormato(t *testing.T) {
 func TestListChats(t *testing.T) {
 	a := subir(t)
 	a.povoar(t)
+	a.parear(t, "a@x.com")
 	cs := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
 
 	got := texto(t, cs, "list_chats", nil)
@@ -611,6 +617,37 @@ func TestDiscoverInitializeEAnotacoes(t *testing.T) {
 		if strings.Contains(corpo, "tools/call") && !strings.Contains(txt, "Tarefas") {
 			t.Errorf("tools/call avulso: %s", txt)
 		}
+	}
+}
+
+func TestLeituraAvisaQuandoFaltaONumero(t *testing.T) {
+	a := subir(t)
+
+	// Sem número e sem conversas: erro com o endereço do painel, não lista vazia.
+	nova := a.conectar(t, a.tokenDireto(t, "nova@x.com", "cli"), "")
+	for _, tool := range []string{"list_chats", "get_chats_activity", "get_new_messages"} {
+		s, erro := chamar(t, nova, tool, nil)
+		if !erro || !strings.Contains(s, "nenhum número de WhatsApp está pareado") || !strings.Contains(s, a.srv.URL+"/") {
+			t.Errorf("%s sem número = (erro %v) %q", tool, erro, s)
+		}
+	}
+
+	// Pareada, com o histórico ainda entrando: resposta normal com aviso.
+	a.parear(t, "nova@x.com")
+	if s := texto(t, nova, "list_chats", nil); !strings.Contains(s, "o histórico leva alguns minutos") {
+		t.Errorf("sem histórico ainda: %q", s)
+	}
+
+	// Sem número, com histórico guardado: as conversas vêm, com aviso.
+	a.povoar(t)
+	velha := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
+	if s := texto(t, velha, "list_chats", nil); !strings.Contains(s, "Bruno Arruda") || !strings.Contains(s, "as conversas param na data") {
+		t.Errorf("despareada com histórico: %q", s)
+	}
+	// Pareada e com conversas: sem aviso.
+	a.parear(t, "a@x.com")
+	if s := texto(t, velha, "list_chats", nil); strings.Contains(s, "Aviso:") {
+		t.Errorf("aviso em conta normal: %q", s)
 	}
 }
 

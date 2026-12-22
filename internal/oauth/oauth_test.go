@@ -34,6 +34,7 @@ type ambiente struct {
 	contas *contas.Store
 	logs   *bytes.Buffer
 	http   *http.Client
+	falsos *sessoes.Falsos
 }
 
 // subir liga o serviço como em produção (servidor.Novo com OAuth), num
@@ -48,7 +49,7 @@ func subir(t *testing.T) *ambiente {
 	}
 	t.Cleanup(func() { store.Fechar() })
 
-	a := &ambiente{contas: store, logs: &bytes.Buffer{}}
+	a := &ambiente{contas: store, logs: &bytes.Buffer{}, falsos: sessoes.NovosFalsos()}
 	a.srv = httptest.NewUnstartedServer(nil)
 	a.srv.Start()
 	t.Cleanup(a.srv.Close)
@@ -65,7 +66,7 @@ func subir(t *testing.T) *ambiente {
 		ac, _ := oauth.AcessoDe(r.Context())
 		_ = json.NewEncoder(w).Encode(map[string]string{"conta": ac.Conta.ID, "email": ac.Conta.Email, "cliente": ac.ClienteID})
 	})))
-	mux.Handle("/", servidor.Novo(servidor.Opcoes{Contas: store, Sessoes: sessoes.FabricaFalsa(), Log: log, OAuth: a.auth}))
+	mux.Handle("/", servidor.Novo(servidor.Opcoes{Contas: store, Sessoes: a.falsos.Fabrica(), Log: log, OAuth: a.auth}))
 	a.srv.Config.Handler = mux
 
 	a.http = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -157,9 +158,28 @@ var (
 
 type consentimento struct{ txn, csrf, cookie string }
 
+// parear dá um número à conta, que o consentimento exige.
+func (a *ambiente) parear(t *testing.T, email string) {
+	t.Helper()
+	conta, err := a.contas.ObterOuCriar(t.Context(), email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.falsos.Da(conta.ID) != nil {
+		return
+	}
+	if r := a.form(t, "/parear", url.Values{"telefone": {"5511912345678"}}, "Remote-Email", email); r.status != http.StatusOK {
+		t.Fatalf("/parear = %d %s", r.status, r.corpo)
+	}
+	if err := a.falsos.Da(conta.ID).ConcluirPareamento(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // abrirConsentimento faz /authorize e GET /login como a pessoa, atrás do SSO.
 func (a *ambiente) abrirConsentimento(t *testing.T, c cliente, email, verificador string) consentimento {
 	t.Helper()
+	a.parear(t, email)
 	q := url.Values{
 		"response_type": {"code"}, "client_id": {c.id}, "redirect_uri": {callbackClaude},
 		"code_challenge": {desafio(verificador)}, "code_challenge_method": {"S256"},

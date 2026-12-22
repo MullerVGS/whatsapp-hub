@@ -26,7 +26,11 @@
 {{- else}}
 <header class="sessao-intro">
 <h1 class="titulo-tela">Conecte seu número</h1>
+{{- if .Conexao}}
+<p class="texto-corpo">Falta ligar seu WhatsApp a esta conta. Quando o celular confirmar, esta página continua sozinha e você autoriza o acesso.</p>
+{{- else}}
 <p class="texto-corpo">Seu WhatsApp vira um aparelho conectado desta conta. Os agentes só leem o que você liberar.</p>
+{{- end}}
 </header>
 {{with .Aviso}}{{template "aviso" (dict "Titulo" .)}}{{end}}
 {{- if .Pareando}}
@@ -63,6 +67,7 @@
 <p class="campo-ajuda" id="telefone-ajuda">Por enquanto, nenhum número pareado. Você recebe um código de 8 caracteres para digitar no celular.</p>
 </form>
 </section>
+{{- if not .Conexao}}
 <section class="cartao" aria-labelledby="como-funciona">
 {{template "titulo-cartao" (dict "Titulo" "Como funciona" "Id" "como-funciona")}}
 <ol class="passos">
@@ -71,6 +76,7 @@
 <li class="passo"><span class="passo-texto"><span class="passo-titulo">Escolha o que ele pode confirmar</span><span class="texto-apoio">Em <a href="/ajustes">Ajustes</a> você marca as conversas de confirmação automática.</span></span></li>
 </ol>
 </section>
+{{- end}}
 {{- end}}
 {{- end}}
 </div>{{end}}

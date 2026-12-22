@@ -100,6 +100,7 @@ func TestDemoPainel(t *testing.T) {
 		t.Logf("%s em http://%s/", email, ln.Addr())
 	}
 	t.Logf("consentimento em %s", c.pedidoDeConsentimento(t, "dono@exemplo.com"))
+	t.Logf("consentimento sem número em %s", c.pedidoDeConsentimento(t, "novo@exemplo.com"))
 	t.Logf("mensagens.Brasilia: %s; pronto", mensagens.Brasilia)
 	segundos, _ := strconv.Atoi(os.Getenv("PAINEL_DEMO_SEGUNDOS"))
 	if segundos <= 0 {

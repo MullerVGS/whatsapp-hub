@@ -123,6 +123,9 @@ type vistaSessao struct {
 	// Versao resume o que o bloco mostra: o polling manda a que tem e o
 	// servidor responde 204 se nada mudou, sem redesenhar o bloco.
 	Versao string
+	// Conexao diz que o bloco está na página de um agente pedindo acesso
+	// (/login), e não no Início.
+	Conexao bool
 
 	// Cartão de estado do Início com número pareado (estadoDetalhado):
 	// telefone mascarado, último evento, pareado desde, histórico e avisos.
@@ -230,6 +233,7 @@ func (p *Painel) Sessao(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := p.vista(r.Context(), c)
+	v.Conexao = naConexao(r)
 	if versao := r.URL.Query().Get("versao"); versao != "" && versao == v.Versao {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
@@ -254,6 +258,7 @@ func (p *Painel) Parear(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := p.Sessoes.Parear(r.Context(), c.ID, r.FormValue("telefone"))
 	v := p.vista(r.Context(), c)
+	v.Conexao = naConexao(r)
 	switch {
 	case errors.Is(err, sessoes.ErrTelefoneInvalido):
 		v.Erro = "Número inválido. Use DDI + DDD + número, por exemplo 55 11 91234-5678."
@@ -262,10 +267,36 @@ func (p *Painel) Parear(w http.ResponseWriter, r *http.Request) {
 	}
 	v.versionar()
 	if htmx(r) {
+		// Pareou em outra aba: a página inteira muda, como em Sessao.
+		if v.Pareado {
+			w.Header().Set("HX-Refresh", "true")
+		}
 		p.fragmento(w, "inicio", "sessao", v)
 		return
 	}
 	p.paginaInicio(w, r, c, v)
+}
+
+// naConexao diz se o pedido do htmx saiu da página de consentimento.
+func naConexao(r *http.Request) bool {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	return err == nil && u.Path == "/login"
+}
+
+type dadosConexao struct {
+	Sessao  vistaSessao
+	Cliente string
+}
+
+// Pareada e PaginaParear atendem oauth.Pareamento: quem conecta um agente sem
+// ter número pareia ali mesmo e, com o HX-Refresh de Sessao, segue para o
+// consentimento.
+func (p *Painel) Pareada(contaID string) bool { return p.Sessoes.Situacao(contaID).Pareado }
+
+func (p *Painel) PaginaParear(w http.ResponseWriter, r *http.Request, c contas.Conta, cliente string) {
+	v := p.vista(r.Context(), c)
+	v.Conexao = true
+	p.renderizar(w, "conexao", Pagina{Titulo: "Conecte seu número", Conta: c, Dados: dadosConexao{Sessao: v, Cliente: cliente}})
 }
 
 // Desparear encerra a sessão da conta e mantém a pasta com as mensagens. O

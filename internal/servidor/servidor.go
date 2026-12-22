@@ -106,6 +106,7 @@ func Novo(o Opcoes) http.Handler {
 		mux.Handle("/stream", &stream.Handler{Tokens: o.Stream, Eventos: o.Eventos, Log: o.Log, Ping: o.PingStream})
 	}
 	if o.OAuth != nil {
+		o.OAuth.Pareamento = p
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {

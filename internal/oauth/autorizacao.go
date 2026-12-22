@@ -208,7 +208,12 @@ func (s *Servico) autorizar(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.base(r)+"/login?txn="+url.QueryEscape(txn), http.StatusFound)
 }
 
+func (s *Servico) faltaParear(contaID string) bool {
+	return s.Pareamento != nil && !s.Pareamento.Pareada(contaID)
+}
+
 // login é a página de consentimento: GET mostra, POST aprova e emite o código.
+// Conta sem número pareado pareia antes, na mesma página.
 func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
@@ -235,6 +240,7 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 		}
 		txn, csrf := r.PostForm.Get("txn"), r.PostForm.Get("csrf")
 		ck, _ := r.Cookie(cookieCSRF)
+		faltaParear := s.faltaParear(conta.ID)
 		s.mu.Lock()
 		p, ok := s.pedidos[txn]
 		valido := ok && p.expira.After(time.Now()) && p.email == email &&
@@ -242,6 +248,13 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 		if !valido {
 			s.mu.Unlock()
 			s.expirado(w)
+			return
+		}
+		if faltaParear {
+			// Desparearam com a página aberta: o GET mostra o pareamento.
+			s.mu.Unlock()
+			cabecalhosPagina(w)
+			http.Redirect(w, r, s.base(r)+"/login?txn="+url.QueryEscape(txn), http.StatusSeeOther)
 			return
 		}
 		delete(s.pedidos, txn)
@@ -273,6 +286,11 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 	nome := "Um aplicativo"
 	if cli, err := s.cliente(r.Context(), p.clientID); err == nil && cli != nil && cli.ClientName != "" {
 		nome = cli.ClientName
+	}
+	if s.faltaParear(conta.ID) {
+		cabecalhosPagina(w)
+		s.Pareamento.PaginaParear(w, r, conta, nome)
+		return
 	}
 	csrf := aleatorio(24)
 	http.SetCookie(w, &http.Cookie{Name: cookieCSRF, Value: csrf, Path: "/login", MaxAge: int(duracaoPedido / time.Second),

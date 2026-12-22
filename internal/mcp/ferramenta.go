@@ -83,7 +83,20 @@ func adicionar[In any](s *Servico, srv *sdk.Server, f Ferramenta[In]) {
 	s.o.Metricas.PrepararTool(f.Nome)
 	tool := &sdk.Tool{Name: f.Nome, Description: f.Descricao, Annotations: f.Anotacoes, InputSchema: esquema}
 	sdk.AddTool(srv, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-		res, err := s.rodar(ctx, req, f.Nome, func(c *Chamada) (*sdk.CallToolResult, error) { return f.Rodar(ctx, c, in) })
+		res, err := s.rodar(ctx, req, f.Nome, func(c *Chamada) (*sdk.CallToolResult, error) {
+			if !leConversas(f.Anotacoes) {
+				return f.Rodar(ctx, c, in)
+			}
+			erroVazio, aviso := s.avisoDoNumero(ctx, c)
+			if erroVazio != nil {
+				return nil, erroVazio
+			}
+			res, err := f.Rodar(ctx, c, in)
+			if err == nil && res != nil && aviso != "" {
+				res.Content = append(res.Content, &sdk.TextContent{Text: aviso})
+			}
+			return res, err
+		})
 		return res, nil, err
 	})
 }
@@ -121,6 +134,35 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 			"ms", d.Milliseconds(), "sucesso", err == nil)
 	}()
 	return f(c)
+}
+
+// leConversas diz se a tool só lê o mensagens.db e responde em texto: as de
+// Leitura e o read_and_confirm. get_media fica fora (vai à CDN e devolve JSON).
+func leConversas(a *sdk.ToolAnnotations) bool {
+	return a != nil && a.ReadOnlyHint && a.OpenWorldHint != nil && !*a.OpenWorldHint
+}
+
+// avisoDoNumero explica ao agente por que faltam conversas. Conta sem número e
+// sem conversas é erro: uma lista vazia passaria por "ninguém escreveu". Com
+// histórico guardado, ou com o histórico ainda entrando, é só um aviso.
+func (s *Servico) avisoDoNumero(ctx context.Context, c *Chamada) (erro error, aviso string) {
+	if s.o.Sessoes == nil {
+		return nil, ""
+	}
+	pareada := s.o.Sessoes.Situacao(c.Conta.ID).Pareado
+	var temConversas bool
+	if err := c.Banco.DB().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM chats)`).Scan(&temConversas); err != nil {
+		return nil, ""
+	}
+	switch {
+	case !pareada && !temConversas:
+		return fmt.Errorf("nenhum número de WhatsApp está pareado nesta conta, por isso não há conversas; o dono da conta pareia o número no painel: %s/", c.Base), ""
+	case !pareada:
+		return nil, fmt.Sprintf("Aviso: nenhum número de WhatsApp está pareado nesta conta; as conversas param na data em que ele foi despareado. O dono da conta pareia de novo no painel: %s/", c.Base)
+	case !temConversas:
+		return nil, "Aviso: o número está pareado, mas nenhuma conversa chegou ainda; depois de parear, o histórico leva alguns minutos para entrar."
+	}
+	return nil, ""
 }
 
 // caracteres é o tamanho do texto da resposta.
