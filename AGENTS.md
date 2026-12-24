@@ -11,7 +11,7 @@ Serviço Go único que liga contas de WhatsApp aos agentes por MCP: várias cont
 
 - `go test ./...` e `go vet ./...` antes de commitar.
 - Local: `DATA_DIR=./dados ADDR=127.0.0.1:8080 go run ./cmd/whatsapp-hub` e `curl -H 'Remote-Email: voce@exemplo.com' 127.0.0.1:8080/`.
-- Imagem: `docker compose build`. Em produção o compose sobe na `admin_network` sem porta publicada.
+- Imagem: `docker compose build`. Em produção o compose sobe o hub e o newt da borda (`.env.newt`, no host) na rede `zapizi_borda`, só deles e sem porta publicada: quem alcança o hub por dentro consegue forjar o `Remote-Email`, então ele não entra em rede compartilhada.
 
 ## Painel
 

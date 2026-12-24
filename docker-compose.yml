@@ -1,8 +1,7 @@
-# Um container para todas as contas. O Pangolin (newt) alcança o serviço pelo
-# nome do container na admin_network; nenhuma porta é publicada no host. A rede
-# zapizi_borda é só do hub e do newt da borda da Zapizi (pessoal-tools,
-# services/pangolin/newt-zapizi), que publica o hub em *.zapizi.com.br sem
-# enxergar o resto do host.
+# Um container para todas as contas e o newt que o publica na borda. Os dois
+# ficam sozinhos na rede zapizi_borda, sem porta no host: o painel identifica a
+# pessoa pelo Remote-Email que a borda entrega, então nenhum outro container do
+# host pode alcançar o hub. Não o ponha numa rede compartilhada.
 services:
   hub:
     build:
@@ -21,15 +20,22 @@ services:
       # 10001 (o usuário hub da imagem). Ver README, "Backup e restauração".
       - ${BACKUP_HOST_DIR:-/root/backups/whatsapp-hub}:/backups
     networks:
-      - admin_network
       - zapizi_borda
     mem_limit: 1g
+
+  newt:
+    image: fosrl/newt:1.19.0
+    container_name: newt-whatsapp-hub
+    restart: unless-stopped
+    env_file:
+      - path: .env.newt
+        required: false
+    networks:
+      - zapizi_borda
 
 volumes:
   dados:
 
 networks:
-  admin_network:
-    external: true
   zapizi_borda:
     name: zapizi_borda
