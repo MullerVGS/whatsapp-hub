@@ -34,6 +34,12 @@ type Config struct {
 	BackupHorario  string
 	BackupFuso     string
 	BackupRetencao int
+
+	// TranscritorSocket é o socket Unix do transcritor (TRANSCRITOR_SOCKET);
+	// vazio desliga a transcrição. TranscricaoTemp guarda os áudios em
+	// trânsito (TRANSCRICAO_TEMP; vazio = uma pasta em /tmp).
+	TranscritorSocket string
+	TranscricaoTemp   string
 }
 
 // DoAmbiente lê o ambiente, com padrões para rodar no container.
@@ -53,6 +59,9 @@ func DoAmbiente() Config {
 		BackupHorario:  padrao(strings.TrimSpace(os.Getenv("BACKUP_HORARIO")), "03:30"),
 		BackupFuso:     padrao(strings.TrimSpace(os.Getenv("BACKUP_FUSO")), "America/Sao_Paulo"),
 		BackupRetencao: inteiro(os.Getenv("BACKUP_RETENCAO_DIAS")),
+
+		TranscritorSocket: strings.TrimSpace(os.Getenv("TRANSCRITOR_SOCKET")),
+		TranscricaoTemp:   strings.TrimSpace(os.Getenv("TRANSCRICAO_TEMP")),
 	}
 }
 

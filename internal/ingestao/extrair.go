@@ -81,7 +81,10 @@ func extrair(msg *waE2E.Message) (string, *mensagens.Midia) {
 		m := msg.GetPtvMessage()
 		return m.GetCaption(), novaMidia("video", "", m)
 	case msg.GetAudioMessage() != nil:
-		return "", novaMidia("audio", "", msg.GetAudioMessage())
+		m := msg.GetAudioMessage()
+		md := novaMidia("audio", "", m)
+		md.Voz, md.Segundos = m.GetPTT(), m.GetSeconds()
+		return "", md
 	case msg.GetDocumentMessage() != nil:
 		m := msg.GetDocumentMessage()
 		nome := m.GetFileName()

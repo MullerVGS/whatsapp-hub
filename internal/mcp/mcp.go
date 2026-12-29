@@ -31,6 +31,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcricao"
 )
 
 // grupos são os arquivos de tools, na ordem em que aparecem em tools/list.
@@ -56,7 +57,9 @@ type Opcoes struct {
 	Metricas *metricas.Metricas
 	// Arquivos guarda a mídia das contas e cria os links de /arquivos.
 	Arquivos *arquivos.Servico
-	Log      *slog.Logger
+	// Transcricao dá o texto dos áudios no get_media; nil não transcreve.
+	Transcricao *transcricao.Servico
+	Log         *slog.Logger
 	// Versao vai no serverInfo.
 	Versao string
 }

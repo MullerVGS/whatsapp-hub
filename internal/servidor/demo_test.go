@@ -2,6 +2,7 @@ package servidor_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -66,6 +67,17 @@ func TestDemoPainel(t *testing.T) {
 		m, _ := b.Contar(context.Background(), hoje.AddDate(-3, 0, 0), hoje.AddDate(0, 0, 1))
 		return m == n+1
 	})
+	b, _ := c.bancos.Da(c.contaID(t, "dono@exemplo.com"))
+	for i, fala := range []string{"Deu certo, o relatório saiu. Obrigado!", ""} {
+		m := mensagens.Mensagem{ID: fmt.Sprintf("VOZ%d", i), ChatJID: ana.String(), Remetente: ana.String(), Em: time.Now(),
+			Midia: &mensagens.Midia{Tipo: "audio", Voz: true, Segundos: 7}}
+		if err := errors.Join(b.GravarMensagem(context.Background(), m), b.EnfileirarTranscricao(context.Background(), m.ChatJID, m.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if it, err := b.ProximaTranscricao(context.Background(), time.Now()); fala != "" && err == nil {
+			_ = b.ConcluirTranscricao(context.Background(), it.PK, fala, "demo", 7)
+		}
+	}
 	acesso, _, _ := c.conectorPeloFluxo(t, "dono@exemplo.com", "Claude")
 	c.conectorPeloFluxo(t, "dono@exemplo.com", "ChatGPT")
 	cs := c.clienteMCP(t, acesso)

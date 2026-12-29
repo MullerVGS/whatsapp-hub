@@ -17,6 +17,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/stream"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcricao"
 )
 
 // Opcoes são as dependências do servidor.
@@ -54,6 +55,9 @@ type Opcoes struct {
 	// Arquivos guarda a mídia das contas e serve /arquivos; se nil, o
 	// servidor cria um com os limites padrão.
 	Arquivos *arquivos.Servico
+	// Transcricao é a fila dos áudios; nil deixa a transcrição de fora. Quem
+	// a cria liga a ingestão nela e chama Rodar.
+	Transcricao *transcricao.Servico
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -90,7 +94,7 @@ func Novo(o Opcoes) http.Handler {
 		}
 	}
 	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Stream: o.Stream,
-		Eventos: o.Eventos, Arquivos: o.Arquivos, Log: o.Log}
+		Eventos: o.Eventos, Arquivos: o.Arquivos, Transcreve: o.Transcricao != nil, Log: o.Log}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saude", func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +114,7 @@ func Novo(o Opcoes) http.Handler {
 		o.OAuth.Registrar(mux)
 	}
 	if o.OAuth != nil && o.Mensagens != nil {
-		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Eventos: o.Eventos, Metricas: o.Metricas, Arquivos: o.Arquivos, Log: o.Log, Versao: o.Versao}).Handler()
+		h := mcp.Novo(mcp.Opcoes{Mensagens: o.Mensagens, OAuth: o.OAuth, Sessoes: o.Gerente, Eventos: o.Eventos, Metricas: o.Metricas, Arquivos: o.Arquivos, Transcricao: o.Transcricao, Log: o.Log, Versao: o.Versao}).Handler()
 		mux.Handle("/mcp", h)
 		mux.Handle("/mcp/", h)
 	}

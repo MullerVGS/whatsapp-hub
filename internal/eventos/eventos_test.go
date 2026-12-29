@@ -49,6 +49,7 @@ func TestLerVoltaOTipoCerto(t *testing.T) {
 		&eventos.Edicao{Base: eventos.Base{Cursor: 3, Tipo: eventos.TipoEdicao}, Texto: "novo"},
 		&eventos.Apagada{Base: eventos.Base{Cursor: 4, Tipo: eventos.TipoApagada}},
 		&eventos.Sessao{Base: eventos.Base{Cursor: 5, Tipo: eventos.TipoSessao}, Estado: eventos.Conectado},
+		&eventos.Transcricao{Base: eventos.Base{Cursor: 6, Tipo: eventos.TipoTranscricao}, Texto: "fala"},
 	}
 	for _, orig := range originais {
 		b, _ := json.Marshal(orig)

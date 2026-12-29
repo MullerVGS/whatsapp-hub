@@ -1,0 +1,48 @@
+# Transcritor: o binário do hub (subcomando transcritor), ffmpeg e o
+# whisper.cpp com o modelo dentro. Nada é baixado ao rodar: o container não tem rede.
+FROM alpine:3.22 AS whisper
+RUN apk add --no-cache build-base cmake git linux-headers
+ARG WHISPER_VERSAO=v1.9.6
+RUN git clone --depth 1 --branch ${WHISPER_VERSAO} https://github.com/ggml-org/whisper.cpp /src
+WORKDIR /src
+# Uma variante por tipo de CPU, escolhida ao rodar: a VPS pode mudar de máquina.
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+      -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+      -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+ && cmake --build build -j4 --target whisper-cli $(cd build && cmake --build . --target help | grep -oE 'ggml-cpu-[a-z0-9_]+$' | sort -u) \
+ && mkdir -p /out && cp build/bin/whisper-cli /out/ \
+ && find build -name '*.so*' -exec cp -a {} /out/ \; \
+ && strip --strip-unneeded /out/whisper-cli /out/*.so*
+
+FROM alpine:3.22 AS modelos
+ARG MODELO=large-v3-turbo-q5_0
+ARG MODELO_SHA256=394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
+ARG MODELO_REVISAO=5359861c739e955e79d9a303bcbc70fb988958b1
+ARG VAD_SHA256=29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf
+ARG VAD_REVISAO=9ffd54a1e1ee413ddf265af9913beaf518d1639b
+RUN mkdir /modelos \
+ && wget -q -O /modelos/modelo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/${MODELO_REVISAO}/ggml-${MODELO}.bin \
+ && wget -q -O /modelos/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/${VAD_REVISAO}/ggml-silero-v5.1.2.bin \
+ && echo "${MODELO_SHA256}  /modelos/modelo.bin" | sha256sum -c - \
+ && echo "${VAD_SHA256}  /modelos/vad.bin" | sha256sum -c -
+
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/whatsapp-hub ./cmd/whatsapp-hub
+
+FROM alpine:3.22
+RUN apk add --no-cache ffmpeg libstdc++ libgomp \
+ && adduser -D -H -u 10001 hub \
+ && mkdir /run/transcritor && chown hub:hub /run/transcritor
+COPY --from=whisper /out/ /opt/whisper/
+COPY --from=modelos /modelos /modelos
+COPY --from=build /out/whatsapp-hub /usr/local/bin/whatsapp-hub
+ARG MODELO=large-v3-turbo-q5_0
+ENV LD_LIBRARY_PATH=/opt/whisper WHISPER_CLI=/opt/whisper/whisper-cli WHISPER_NOME=${MODELO}
+USER hub
+HEALTHCHECK --interval=60s --timeout=5s --retries=3 CMD whatsapp-hub transcritor saude
+ENTRYPOINT ["whatsapp-hub"]
+CMD ["transcritor"]

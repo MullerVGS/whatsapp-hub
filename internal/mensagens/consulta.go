@@ -118,11 +118,13 @@ const ordemRecentes = "c.last_message_time IS NULL, c.last_message_time DESC, c.
 
 func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]Chat, error) {
 	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.last_message_time,
-			u.content, u.media_type, u.filename, u.sender, u.sender_name, u.is_from_me, s.name
+			u.content, u.media_type, u.filename, u.sender, u.sender_name, u.is_from_me, s.name,
+			COALESCE(u.seconds, 0), COALESCE(t.estado, ''), COALESCE(t.texto, '')
 		FROM chats c
 		LEFT JOIN messages u ON u.pk = (
 			SELECT pk FROM messages WHERE chat_jid = c.jid ORDER BY timestamp DESC, pk DESC LIMIT 1)
 		LEFT JOIN chats s ON s.jid = u.sender
+		LEFT JOIN transcricoes t ON t.message_pk = u.pk
 		WHERE `+where+`
 		ORDER BY `+ordem+`
 		LIMIT ? OFFSET ?`, args...)
@@ -136,8 +138,11 @@ func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]
 		var ultima sql.NullInt64
 		var texto, tipo, arquivo, rem, nomeEnviado, nomeChatRem sql.NullString
 		var deMim sql.NullBool
+		var segundos uint32
+		var estado EstadoTranscricao
+		var transcrito string
 		if err := rows.Scan(&c.JID, &c.Nome, &c.Arquivada, &ultima, &texto, &tipo, &arquivo,
-			&rem, &nomeEnviado, &deMim, &nomeChatRem); err != nil {
+			&rem, &nomeEnviado, &deMim, &nomeChatRem, &segundos, &estado, &transcrito); err != nil {
 			return nil, err
 		}
 		c.UltimaEm = deUnix(ultima)
@@ -148,10 +153,10 @@ func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]
 		if texto.Valid {
 			var md *Midia
 			if tipo.String != "" {
-				md = &Midia{Tipo: tipo.String, Arquivo: arquivo.String}
+				md = &Midia{Tipo: tipo.String, Arquivo: arquivo.String, Segundos: segundos}
 			}
 			m := Mensagem{ChatJID: c.JID, Remetente: rem.String, NomeEnviado: nomeEnviado.String,
-				DeMim: deMim.Bool, Texto: texto.String, Midia: md}
+				DeMim: deMim.Bool, Texto: texto.String, Midia: md, Transcricao: novaTranscricao(estado, transcrito)}
 			c.Previa = Corpo(m, 0)
 			if m.DeMim || c.Grupo {
 				c.PreviaAutor = nomeRemetente(m, nomeChatRem.String)
@@ -165,10 +170,24 @@ func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]
 const selecaoMensagem = `SELECT m.id, m.chat_jid, m.sender, COALESCE(m.sender_name, ''), m.content, m.timestamp,
 		m.is_from_me, m.via_api, m.media_type, m.filename, m.mimetype, m.url, m.direct_path,
 		m.media_key, m.file_sha256, m.file_enc_sha256, m.file_length,
+		m.voice, m.seconds, COALESCE(t.estado, ''), COALESCE(t.texto, ''),
 		COALESCE(c.name, ''), COALESCE(s.name, '')
 	FROM messages m
 	JOIN chats c ON c.jid = m.chat_jid
-	LEFT JOIN chats s ON s.jid = m.sender`
+	LEFT JOIN chats s ON s.jid = m.sender
+	LEFT JOIN transcricoes t ON t.message_pk = m.pk`
+
+// achadosFTS são as mensagens cujo texto ou transcrição casa com a consulta;
+// leva dois argumentos.
+const achadosFTS = `SELECT rowid AS r FROM messages_fts WHERE messages_fts MATCH ?
+	UNION SELECT rowid FROM transcricoes_fts WHERE transcricoes_fts MATCH ?`
+
+func novaTranscricao(estado EstadoTranscricao, texto string) *Transcricao {
+	if estado == "" {
+		return nil
+	}
+	return &Transcricao{Estado: estado, Texto: texto}
+}
 
 // Mensagens devolve as mensagens mais recentes do filtro, em ordem cronológica.
 func (b *Banco) Mensagens(ctx context.Context, f FiltroMensagens) ([]Mensagem, error) {
@@ -187,7 +206,8 @@ func (b *Banco) Mensagens(ctx context.Context, f FiltroMensagens) ([]Mensagem, e
 		ORDER BY m.timestamp DESC, m.pk DESC LIMIT ? OFFSET ?`, args...)
 }
 
-// Buscar acha mensagens pelo texto (e pelo nome do arquivo) no índice FTS5,
+// Buscar acha mensagens pelo texto (e pelo nome do arquivo ou pela
+// transcrição do áudio) no índice FTS5,
 // sem diferenciar acento e caixa; cada palavra vale também como prefixo e
 // todas precisam aparecer. Devolve as mais recentes, em ordem cronológica.
 func (b *Banco) Buscar(ctx context.Context, texto string, f FiltroMensagens) ([]Mensagem, error) {
@@ -196,10 +216,10 @@ func (b *Banco) Buscar(ctx context.Context, texto string, f FiltroMensagens) ([]
 		return nil, ErrBuscaVazia
 	}
 	where, args := filtroSQL(f)
-	args = append([]any{q}, args...)
+	args = append([]any{q, q}, args...)
 	args = append(args, limite(f.Limite, 20), max(f.Deslocamento, 0))
 	return b.mensagens(ctx, selecaoMensagem+`
-		JOIN (SELECT rowid AS r FROM messages_fts WHERE messages_fts MATCH ?) busca ON busca.r = m.pk
+		JOIN (`+achadosFTS+`) busca ON busca.r = m.pk
 		WHERE `+where+`
 		ORDER BY m.timestamp DESC, m.pk DESC LIMIT ? OFFSET ?`, args...)
 }
@@ -253,16 +273,19 @@ func (b *Banco) mensagens(ctx context.Context, q string, args ...any) ([]Mensage
 		var md Midia
 		var em int64
 		var nomeChatRemetente string
+		var estado EstadoTranscricao
+		var transcrito string
 		if err := rows.Scan(&m.ID, &m.ChatJID, &m.Remetente, &m.NomeEnviado, &m.Texto, &em,
 			&m.DeMim, &m.ViaAPI, &md.Tipo, &md.Arquivo, &md.Mimetype, &md.URL, &md.DirectPath,
 			&md.MediaKey, &md.FileSHA256, &md.FileEncSHA256, &md.Tamanho,
-			&m.ChatNome, &nomeChatRemetente); err != nil {
+			&md.Voz, &md.Segundos, &estado, &transcrito, &m.ChatNome, &nomeChatRemetente); err != nil {
 			return nil, err
 		}
 		m.Em = time.Unix(em, 0)
 		if md.Tipo != "" {
 			m.Midia = &md
 		}
+		m.Transcricao = novaTranscricao(estado, transcrito)
 		m.ChatGrupo = EhGrupo(m.ChatJID)
 		if NomeProvisorio(m.ChatNome) {
 			m.ChatNome = NumeroLegivel(m.ChatJID)

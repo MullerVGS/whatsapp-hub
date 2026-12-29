@@ -9,6 +9,14 @@
 </dl>
 </section>
 
+{{with .Dados.Transcricao}}<section class="cartao cartao-lista" aria-labelledby="transcricao">
+<div class="cartao-topo">
+{{template "titulo-cartao" (dict "Titulo" "Transcrição de áudio" "Id" "transcricao")}}
+<p class="texto-apoio">Os áudios gravados que chegam viram texto na conversa, na busca e para os seus agentes. A transcrição é automática e pode errar.</p>
+</div>
+{{template "transcricao-chave" .}}
+</section>{{end}}
+
 {{with .Dados.Confirmacao}}<section class="cartao cartao-lista" aria-labelledby="confirmacao" id="bloco-confirmacao">
 <div class="cartao-topo">
 {{template "titulo-cartao" (dict "Titulo" "Confirmação automática" "Id" "confirmacao")}}
@@ -107,6 +115,12 @@
   "Texto" "O token escolhe conversas do seu WhatsApp. Pareie o número e espere as conversas chegarem.")}}{{end}}
 </details>{{end}}
 </section>{{end}}
+
+{{/* transcricao-chave: a chave da transcrição automática; o htmx troca pela resposta do POST /ajustes/transcricao. Recebe painel.vistaTranscricao. */}}
+{{define "transcricao-chave"}}<form class="confirmacao-item" method="post" action="/ajustes/transcricao" hx-post="/ajustes/transcricao" hx-trigger="change" hx-swap="outerHTML">
+{{template "toggle" (dict "Id" "transcricao-automatica" "Nome" "ligado" "Valor" "1" "Rotulo" "Transcrever ao chegar" "Apoio" .Erro "Ligado" .Ligada)}}
+<noscript><button class="botao botao-secundario confirmacao-salvar" type="submit">Salvar</button></noscript>
+</form>{{end}}
 
 {{/* confirmacao-outros: conversas não marcadas (recentes ou da busca), trocadas pela busca do htmx (GET /ajustes/confirmacao?q=). Recebe painel.vistaConfirmacao. */}}
 {{define "confirmacao-outros"}}<div id="confirmacao-outros" class="lista-confirmacao" role="group" aria-label="{{if .Busca}}Resultado da busca{{else}}Conversas recentes{{end}}" aria-live="polite">

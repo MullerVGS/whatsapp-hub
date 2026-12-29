@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.revisao=${REVISION}
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata \
  && adduser -D -H -u 10001 hub \
- && mkdir /data /backups && chown hub:hub /data /backups
+ && mkdir /data /backups /run/transcritor && chown hub:hub /data /backups /run/transcritor
 COPY --from=build /out/whatsapp-hub /usr/local/bin/whatsapp-hub
 ENV TZ=America/Sao_Paulo ADDR=:8000 DATA_DIR=/data BACKUP_DIR=/backups
 USER hub

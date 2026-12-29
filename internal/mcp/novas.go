@@ -33,6 +33,7 @@ func registrarNovas(s *Servico, srv *sdk.Server) {
 		Descricao: "Get the WhatsApp messages that arrived since this client's previous call, grouped by chat in " +
 			"chronological order, under a header with the period in Brasília time. The server keeps the position " +
 			"per OAuth client and filter, so a routine can start from scratch; the first call returns the last 24 hours. " +
+			"A voice note read before its transcription was ready comes back once with the text. " +
 			"since re-reads from a time without moving the position. Messages sent by agents through this server " +
 			"and status updates are left out. Long messages are cut at 500 characters.",
 		Anotacoes: Leitura(),
@@ -57,7 +58,7 @@ func (s *Servico) getNewMessages(ctx context.Context, c *Chamada, in argsNovas) 
 	}
 	agora := time.Now()
 	f := registro.Filtro{
-		Tipos: []eventos.Tipo{eventos.TipoMensagem}, SemViaAPI: true, Limite: maxNovas + 1,
+		Tipos: []eventos.Tipo{eventos.TipoMensagem, eventos.TipoTranscricao}, SemViaAPI: true, Limite: maxNovas + 1,
 	}
 	if c.Chat != "" {
 		f.Chats = []string{c.Chat}
@@ -143,6 +144,18 @@ func (s *Servico) getNewMessages(ctx context.Context, c *Chamada, in argsNovas) 
 	return Texto(texto), nil
 }
 
+// conversaDoEvento é a mensagem a que o evento leva: a que chegou ou o áudio
+// que ganhou transcrição.
+func conversaDoEvento(ev eventos.Evento) (eventos.Conversa, bool) {
+	switch e := ev.(type) {
+	case *eventos.Mensagem:
+		return e.Conversa, true
+	case *eventos.Transcricao:
+		return e.Conversa, true
+	}
+	return eventos.Conversa{}, false
+}
+
 // mensagensDosEventos lê do banco as mensagens dos eventos, no estado de
 // agora (editadas com o texto novo; apagadas ficam de fora), sem repetir e
 // em ordem cronológica.
@@ -150,7 +163,7 @@ func mensagensDosEventos(ctx context.Context, b *mensagens.Banco, evs []eventos.
 	vistas := map[string]bool{}
 	var msgs []mensagens.Mensagem
 	for _, ev := range evs {
-		e, ok := ev.(*eventos.Mensagem)
+		e, ok := conversaDoEvento(ev)
 		if !ok {
 			continue
 		}

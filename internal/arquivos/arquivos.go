@@ -307,6 +307,22 @@ func (s *Servico) Midia(conta, chat, id, nome string, baixar func(*os.File) erro
 	return abs, rel, nil
 }
 
+// AbrirMidia abre a mídia que Midia já guardou; os.ErrNotExist se ela não
+// foi baixada.
+func (s *Servico) AbrirMidia(conta, chat, id, nome string) (*os.File, error) {
+	raiz, err := s.raiz(conta)
+	if err != nil {
+		return nil, err
+	}
+	abs := filepath.Join(raiz, PastaMidia, nomeDePasta(chat), nomeDePasta(id)+"_"+nome)
+	if info, err := os.Lstat(abs); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, os.ErrNotExist
+	}
+	return os.Open(abs)
+}
+
 // nomeDePasta deixa só caracteres que não montam caminho.
 func nomeDePasta(s string) string {
 	out := strings.Map(func(r rune) rune {

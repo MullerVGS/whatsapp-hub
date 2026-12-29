@@ -19,9 +19,46 @@ services:
       # Backup noturno: pasta do host, criada antes do primeiro up com dono
       # 10001 (o usuário hub da imagem). Ver README, "Backup e restauração".
       - ${BACKUP_HOST_DIR:-/root/backups/whatsapp-hub}:/backups
+      - transcritor:/run/transcritor
+    environment:
+      TRANSCRITOR_SOCKET: /run/transcritor/transcritor.sock
+      TRANSCRICAO_TEMP: /tmp/transcricao
+    # Áudio em trânsito para o transcritor: em memória, some com o container.
+    tmpfs:
+      - /tmp/transcricao:size=128m,uid=10001,gid=10001,mode=0700
     networks:
       - zapizi_borda
     mem_limit: 1g
+
+  # Transforma áudio em texto. Abre arquivo que qualquer pessoa pode mandar,
+  # então não tem rede nem escreve em disco: só o socket no volume que divide
+  # com o hub. Parado ou travado, o hub segue normal.
+  transcritor:
+    build:
+      context: .
+      dockerfile: Dockerfile.transcritor
+    image: whatsapp-hub-transcritor:latest
+    container_name: whatsapp-hub-transcritor
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - transcritor:/run/transcritor
+    tmpfs:
+      - /tmp:size=320m,uid=10001,gid=10001,mode=0700
+    # Host compartilhado: até 3 núcleos, e cede a vez a quem precisar.
+    cpus: 3
+    cpu_shares: 256
+    mem_limit: 2g
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
 
   newt:
     image: fosrl/newt:1.19.0
@@ -35,6 +72,7 @@ services:
 
 volumes:
   dados:
+  transcritor:
 
 networks:
   zapizi_borda:

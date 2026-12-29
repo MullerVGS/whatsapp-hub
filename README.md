@@ -18,6 +18,20 @@ Documentação de produto em `pessoal/.scratch/whatsapp-hub/`; regras para agent
 
 Os nomes são os do fork (`wa_conectado`, `wa_pareado`, `wa_ban_temporario`, `wa_sessao_eventos_total{tipo,motivo}`, `wa_envios_api_total{acao,destino,resultado}`, `wa_envio_erros_total{acao,codigo}`, `wa_conta_*_24h`, `wa_api_requisicoes_total{rota,status}`, `mcp_tool_*`…), mais `wa_backup_ok`, `wa_backup_ultimo_ok_timestamp_seconds` e `wa_backup_ultima_tentativa_timestamp_seconds`. Toda série leva `conta` = ID da conta (vazio em requisição sem conta). `destino="direto_novo"` é conversa direta sem nenhuma mensagem recebida da pessoa. Nenhum rótulo leva conteúdo, telefone, JID ou e-mail. O código fica em `internal/metricas`; uma tool que manda algo ao WhatsApp chama `contarEnvio` logo depois da chamada ao cliente.
 
+## Transcrição de áudio
+
+Nota de voz que chega ao vivo vira texto sozinha e aparece na conversa, na busca e nas tools (`[áudio 0:07, transcrito] …`). Os outros áudios (música, encaminhados, histórico) são transcritos quando alguém os pede pelo `get_media`. Cada conta liga ou desliga a automática em Ajustes; começa ligada.
+
+O trabalho é do container `transcritor` (`Dockerfile.transcritor`): whisper.cpp com o modelo dentro da imagem, sem rede, falando com o hub por um socket Unix no volume `transcritor`. O `whisper-cli` sobe a cada áudio e sai, um por vez. O áudio só passa por tmpfs, dos dois lados; no `mensagens.db` fica o texto (`transcricoes`), que sai junto com a mensagem apagada.
+
+Sem o transcritor, os áudios esperam na fila e o resto funciona. Falhou três vezes ou passou de 7 dias, sai da fila; o `get_media` tenta de novo. Métricas: `wa_transcricoes_total{resultado}`, `wa_transcricao_fila`, `wa_transcricao_duracao_segundos_total` e `wa_transcricao_audio_segundos_total`.
+
+| Variável | Uso |
+| --- | --- |
+| `TRANSCRITOR_SOCKET` | Socket do transcritor (o compose define). Vazio desliga a transcrição. |
+| `TRANSCRICAO_TEMP` | Pasta dos áudios em trânsito no hub, esvaziada ao subir. |
+| `WHISPER_THREADS`, `WHISPER_IDIOMA` | No transcritor: threads (3) e idioma falado (`pt`). |
+
 ## Backup e restauração
 
 O serviço faz backup toda noite (padrão 03:30, horário de São Paulo) de todos os bancos, com ele rodando: `hub.db` (contas e tokens OAuth) e, de cada conta, `sessão.db` (sessão do whatsmeow) e `mensagens.db`. Cada banco é copiado por `VACUUM INTO`, que lê um retrato consistente mesmo com escrita acontecendo, e a cópia passa por `PRAGMA integrity_check`. O dia é montado numa pasta temporária e só aparece com o nome da data quando está completo:
@@ -76,7 +90,7 @@ Depois de subir, confira no painel que a conta aparece conectada e com as mensag
 
 ## Channel do Claude Code
 
-`whatsapp-hub channel` é um servidor MCP stdio que o Claude Code carrega como [channel](https://code.claude.com/docs/en/channels-reference): ele assina o `/stream` do hub com um token de stream e põe cada evento (mensagem, reação, edição, apagada, estado da sessão) na sessão aberta, como `<channel source="whatsapp" tipo="mensagem" chat_jid="…" …>[Tarefas] Arthur, 00:22: …</channel>`. É só de leitura; para ler a conversa inteira ou responder, a sessão usa as tools do MCP do hub. Mensagens enviadas pela própria API ficam de fora.
+`whatsapp-hub channel` é um servidor MCP stdio que o Claude Code carrega como [channel](https://code.claude.com/docs/en/channels-reference): ele assina o `/stream` do hub com um token de stream e põe cada evento (mensagem, transcrição de áudio, reação, edição, apagada, estado da sessão) na sessão aberta, como `<channel source="whatsapp" tipo="mensagem" chat_jid="…" …>[Tarefas] Arthur, 00:22: …</channel>`. É só de leitura; para ler a conversa inteira ou responder, a sessão usa as tools do MCP do hub. Mensagens enviadas pela própria API ficam de fora.
 
 1. Instale o binário no `PATH`: `go build -o ~/.local/bin/whatsapp-hub ./cmd/whatsapp-hub`.
 2. No painel, em Ajustes › Tokens de stream › Novo token, dê um nome (o computador onde o channel vai rodar) e marque as conversas que a sessão deve receber. O valor (`hub_st_…`) aparece uma vez só, com o botão de copiar, junto com o `HUB_URL` (o mesmo endereço do painel). Guarde-o num gerenciador de senhas ou no ambiente da sessão; perdeu, crie outro e revogue o velho.

@@ -27,7 +27,8 @@ import (
 // "read_and_confirm|<chat>", e só avança sobre o que recebeu a reação: a
 // primeira mensagem que falhar segura a posição, e ela e as seguintes voltam
 // na próxima chamada (reagir ✅ de novo é idempotente). O que os agentes
-// enviaram pelo hub (via_api) fica de fora. A ordem é a de chegada ao log,
+// enviaram pelo hub (via_api) fica de fora. O áudio lido antes de a
+// transcrição ficar pronta volta uma vez, com o texto e sem outra reação. A ordem é a de chegada ao log,
 // então uma mensagem entregue atrasada, com horário antigo, não se perde.
 //
 // A anotação é de leitura (readOnlyHint=true) por decisão do dono no PRD: o
@@ -139,7 +140,7 @@ func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirm
 	}
 	relendo := !desde.IsZero()
 	f := registro.Filtro{
-		Chats: []string{chat}, Tipos: []eventos.Tipo{eventos.TipoMensagem}, SemViaAPI: true, Limite: loteConfirmar + 1,
+		Chats: []string{chat}, Tipos: []eventos.Tipo{eventos.TipoMensagem, eventos.TipoTranscricao}, SemViaAPI: true, Limite: loteConfirmar + 1,
 	}
 	var depois int64
 	switch {
@@ -182,14 +183,23 @@ func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirm
 	}
 	avancando := true
 	var linhas []string
+	vistas := map[string]bool{}
+	transcricoes := 0
 	falhas, motivo := 0, ""
 	agora := time.Now()
 	for _, ev := range evs {
 		cursor := ev.Cabecalho().Cursor
-		e, ok := ev.(*eventos.Mensagem)
+		e, ok := conversaDoEvento(ev)
 		if !ok {
 			continue
 		}
+		if vistas[e.MessageID] {
+			if avancando {
+				nova = cursor
+			}
+			continue
+		}
+		vistas[e.MessageID] = true
 		m, err := c.Banco.Mensagem(ctx, chat, e.MessageID)
 		if errors.Is(err, mensagens.ErrNaoEncontrado) || (err == nil && m.ViaAPI) {
 			// Apagada depois de chegar, ou enviada por um agente: nada a confirmar.
@@ -200,6 +210,15 @@ func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirm
 		}
 		if err != nil {
 			return nil, errors.New("erro ao ler as mensagens")
+		}
+		if _, ok := ev.(*eventos.Transcricao); ok {
+			// A mensagem saiu numa chamada anterior, já com a reação.
+			if avancando {
+				nova = cursor
+			}
+			transcricoes++
+			linhas = append(linhas, mensagens.Linha(m, mensagens.Formato{Agora: agora})+" (transcrição de áudio já confirmado)")
+			continue
 		}
 		var errReacao error
 		if motivo == "" {
@@ -240,7 +259,11 @@ func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirm
 	if len(linhas) == 0 {
 		return Texto(txtNenhuma), nil
 	}
-	cabeca := fmt.Sprintf("%d nova(s), %s em %d", len(linhas), reacaoConfirmar, len(linhas)-falhas)
+	novas := len(linhas) - transcricoes
+	cabeca := fmt.Sprintf("%d nova(s), %s em %d", novas, reacaoConfirmar, novas-falhas)
+	if transcricoes > 0 {
+		cabeca += fmt.Sprintf("; %d transcrição(ões) de áudio já confirmado", transcricoes)
+	}
 	if falhas > 0 {
 		cabeca += fmt.Sprintf("; %d sem reação, voltam na próxima chamada", falhas)
 		if motivo != "" {

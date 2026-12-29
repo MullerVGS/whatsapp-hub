@@ -163,6 +163,12 @@ func (m *Metricas) medirConta(ctx context.Context, conta string) []amostra {
 	// Sob escrita pesada, a coleta desiste em vez de travar.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	r := rotulos(conta)
+	fila, err := b.FilaTranscricoes(ctx)
+	if err != nil {
+		m.o.Log.Warn("métricas: fila de transcrição", "conta", conta, "erro", err)
+		return nil
+	}
 	desde := time.Now().Add(-24 * time.Hour).Unix()
 	var enviadas, conversas, novas float64
 	if err := b.DB().QueryRowContext(ctx,
@@ -180,8 +186,8 @@ func (m *Metricas) medirConta(ctx context.Context, conta string) []amostra {
 		m.o.Log.Warn("métricas: conversas novas da conta", "conta", conta, "erro", err)
 		return nil
 	}
-	r := rotulos(conta)
 	return []amostra{
+		{"wa_transcricao_fila", r, float64(fila)},
 		{"wa_conta_enviadas_24h", r, enviadas},
 		{"wa_conta_conversas_24h", r, conversas},
 		{"wa_conta_conversas_novas_24h", r, novas},

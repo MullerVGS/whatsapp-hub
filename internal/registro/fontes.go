@@ -49,14 +49,34 @@ func (l *Log) MensagemAoVivo(ctx context.Context, contaID string, m mensagens.Me
 		return
 	}
 	texto, cortado := eventos.Cortar(m.Texto)
-	ev := &eventos.Mensagem{
-		Conversa: eventos.Conversa{
-			ChatJID: m.ChatJID, ChatNome: m.ChatNome, Grupo: m.ChatGrupo, MessageID: m.ID,
-			Remetente: m.RemetenteNome, DeMim: m.DeMim, ViaAPI: m.ViaAPI, Horario: horario(m.Em),
-		},
-		Texto: texto, Cortado: cortado, Midia: midia(m.Midia),
+	l.gravarSemErro(ctx, contaID, &eventos.Mensagem{
+		Conversa: conversaDe(m), Texto: texto, Cortado: cortado, Midia: midia(m.Midia),
+	})
+}
+
+func conversaDe(m mensagens.Mensagem) eventos.Conversa {
+	return eventos.Conversa{
+		ChatJID: m.ChatJID, ChatNome: m.ChatNome, Grupo: m.ChatGrupo, MessageID: m.ID,
+		Remetente: m.RemetenteNome, DeMim: m.DeMim, ViaAPI: m.ViaAPI, Horario: horario(m.Em),
 	}
-	l.gravarSemErro(ctx, contaID, ev)
+}
+
+// TranscricaoPronta registra o texto de um áudio, já gravado no banco.
+func (l *Log) TranscricaoPronta(ctx context.Context, contaID, chatJID, id string) {
+	b, err := l.bancos.Da(contaID)
+	var m mensagens.Mensagem
+	if err == nil {
+		m, err = b.Mensagem(ctx, chatJID, id)
+	}
+	if errors.Is(err, mensagens.ErrNaoEncontrado) || (err == nil && m.Transcricao == nil) {
+		return // apagada logo depois de transcrita
+	}
+	if err != nil {
+		l.log.Warn("log de eventos: ler transcrição", "conta", contaID, "erro", err)
+		return
+	}
+	texto, cortado := eventos.Cortar(m.Transcricao.Texto)
+	l.gravarSemErro(ctx, contaID, &eventos.Transcricao{Conversa: conversaDe(m), Texto: texto, Cortado: cortado})
 }
 
 // MudancaAoVivo registra uma reação, edição ou apagada.

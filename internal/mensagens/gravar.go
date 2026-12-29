@@ -22,6 +22,10 @@ type Midia struct {
 	FileSHA256    []byte
 	FileEncSHA256 []byte
 	Tamanho       uint64
+	// Voz: áudio gravado na hora, não música nem arquivo encaminhado.
+	Voz bool
+	// Segundos é a duração do áudio (0 = desconhecida).
+	Segundos uint32
 }
 
 // Mensagem é uma mensagem gravada. Na gravação só valem os campos de origem;
@@ -44,6 +48,8 @@ type Mensagem struct {
 	ChatNome      string
 	ChatGrupo     bool
 	RemetenteNome string
+	// Transcricao do áudio, se ele tem uma ou está na fila.
+	Transcricao *Transcricao
 }
 
 // GravarChat cria ou atualiza o chat: nome vazio não apaga o guardado e a data
@@ -86,8 +92,8 @@ func (b *Banco) GravarMensagem(ctx context.Context, m Mensagem) error {
 	}
 	_, err := b.q.ExecContext(ctx, `INSERT INTO messages
 		(id, chat_jid, sender, sender_name, content, timestamp, is_from_me, via_api,
-		 media_type, filename, mimetype, url, direct_path, media_key, file_sha256, file_enc_sha256, file_length)
-		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 media_type, filename, mimetype, url, direct_path, media_key, file_sha256, file_enc_sha256, file_length, voice, seconds)
+		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id, chat_jid) DO UPDATE SET
 			sender = excluded.sender,
 			sender_name = COALESCE(excluded.sender_name, messages.sender_name),
@@ -103,9 +109,11 @@ func (b *Banco) GravarMensagem(ctx context.Context, m Mensagem) error {
 			media_key = excluded.media_key,
 			file_sha256 = excluded.file_sha256,
 			file_enc_sha256 = excluded.file_enc_sha256,
-			file_length = excluded.file_length`,
+			file_length = excluded.file_length,
+			voice = excluded.voice,
+			seconds = MAX(messages.seconds, excluded.seconds)`,
 		m.ID, m.ChatJID, m.Remetente, m.NomeEnviado, m.Texto, m.Em.Unix(), m.DeMim, m.ViaAPI,
-		md.Tipo, md.Arquivo, md.Mimetype, md.URL, md.DirectPath, md.MediaKey, md.FileSHA256, md.FileEncSHA256, md.Tamanho)
+		md.Tipo, md.Arquivo, md.Mimetype, md.URL, md.DirectPath, md.MediaKey, md.FileSHA256, md.FileEncSHA256, md.Tamanho, md.Voz, md.Segundos)
 	return err
 }
 

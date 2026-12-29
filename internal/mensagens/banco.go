@@ -122,6 +122,10 @@ func Abrir(pasta string) (*Banco, error) {
 		db.Close()
 		return nil, fmt.Errorf("schema de %s: %w", Arquivo, err)
 	}
+	if err := migrar(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrar %s: %w", Arquivo, err)
+	}
 	return &Banco{db: db, q: db}, nil
 }
 

@@ -22,6 +22,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
@@ -30,6 +31,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcricao"
 )
 
 // ambienteEventos é o serviço como o main liga: ingestão e log de eventos
@@ -38,9 +40,15 @@ type ambienteEventos struct {
 	*ambienteIngestao
 	log    *registro.Log
 	desvio atomic.Int64 // somado ao relógio do log
+	transc *transcricao.Servico
+	temp   string // onde a transcrição põe os áudios em trânsito
 }
 
-func subirComEventos(t *testing.T) *ambienteEventos {
+func subirComEventos(t *testing.T) *ambienteEventos { return subirComTranscricao(t, nil) }
+
+// subirComTranscricao liga também a fila de transcrição, com o motor no lugar
+// do transcritor.
+func subirComTranscricao(t *testing.T, motor transcricao.Motor) *ambienteEventos {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := contas.Abrir(dir)
@@ -61,12 +69,37 @@ func subirComEventos(t *testing.T) *ambienteEventos {
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
 	ing := ingestao.Novo(a.bancos, lg)
 	ing.Registro = e.log
+	arqs := arquivos.Novo(arquivos.Opcoes{Pasta: store.Pasta, Log: lg})
+	if motor != nil {
+		e.temp = t.TempDir()
+		e.transc, err = transcricao.Novo(transcricao.Opcoes{Motor: motor, Bancos: a.bancos, Sessoes: g, Eventos: e.log,
+			Arquivos: arqs, Temp: e.temp, Log: lg, Espera: 20 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ing.Transcricao = e.transc
+	}
 	ing.Ligar(g)
 	e.log.Ligar(g)
 	if err := g.Iniciar(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	ctx, parar := context.WithCancel(context.Background())
+	fim := make(chan struct{})
+	go func() {
+		defer close(fim)
+		e.transc.Rodar(ctx, func(ctx context.Context) ([]string, error) {
+			l, err := store.Listar(ctx)
+			var ids []string
+			for _, c := range l {
+				ids = append(ids, c.ID)
+			}
+			return ids, err
+		})
+	}()
 	t.Cleanup(func() {
+		parar()
+		<-fim
 		g.Parar()
 		ing.Parar()
 		a.bancos.Fechar()
@@ -83,6 +116,7 @@ func subirComEventos(t *testing.T) *ambienteEventos {
 	a.ger = g
 	a.srv.Config.Handler = servidor.Novo(servidor.Opcoes{
 		Contas: store, Gerente: g, Log: lg, OAuth: a.auth, Mensagens: a.bancos, Eventos: e.log, Versao: "teste",
+		Arquivos: arqs, Transcricao: e.transc,
 	})
 	a.http = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	e.ambienteIngestao = &ambienteIngestao{ambiente: a, falsos: falsos, g: g}

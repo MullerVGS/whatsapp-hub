@@ -379,7 +379,9 @@ func TestEventosViramNotificacoes(t *testing.T) {
 		)
 		w.Write([]byte("id: 8\nevent: enquete\ndata: {\"cursor\":8,\"tipo\":\"enquete\"}\n\n"))
 		w.Write([]byte("id: 9\nevent: mensagem\ndata: {quebrado\n\n"))
-		escrever(t, w, &eventos.Sessao{Base: eventos.Base{Cursor: 10, Tipo: eventos.TipoSessao}, Estado: eventos.Desconectado, Horario: time.Date(2026, 12, 16, 1, 5, 0, 0, brasilia)})
+		escrever(t, w, &eventos.Sessao{Base: eventos.Base{Cursor: 10, Tipo: eventos.TipoSessao}, Estado: eventos.Desconectado, Horario: time.Date(2026, 12, 16, 1, 5, 0, 0, brasilia)},
+			&eventos.Transcricao{Base: eventos.Base{Cursor: 11, Tipo: eventos.TipoTranscricao}, Conversa: conv, Texto: "compra café"},
+			&eventos.Transcricao{Base: eventos.Base{Cursor: 12, Tipo: eventos.TipoTranscricao}, Conversa: conv})
 		segurar(r)
 	})
 	s := abrir(t, channel.Config{URL: srv.URL})
@@ -408,6 +410,8 @@ func TestEventosViramNotificacoes(t *testing.T) {
 		{"[Tarefas] Arthur apagou uma mensagem, 00:22", metaGrupo("ID0", "apagada")},
 		// 8 (tipo desconhecido) e 9 (JSON quebrado) são pulados.
 		{"Aviso do whatsapp-hub: WhatsApp desconectado, 01:05", map[string]string{"tipo": "sessao", "estado": "desconectado", "horario": "2026-12-16T01:05:00-03:00"}},
+		{"[Tarefas] Arthur, 00:22: [áudio transcrito] compra café", metaGrupo("ID0", "transcricao")},
+		{"[Tarefas] Arthur, 00:22: [áudio sem fala]", metaGrupo("ID0", "transcricao")},
 	}
 	for i, w := range want {
 		if got := s.notificacao(); !reflect.DeepEqual(got, w) {

@@ -49,6 +49,10 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 
 `internal/arquivos` guarda a mídia por conta (`<pasta da conta>/midia/<chat>/<id>_<nome>` e `uploads/<hex>/<nome>`, guardados 6 h com cota de 8 GB) e serve `/arquivos/d/<token>` (GET/HEAD/Range, `octet-stream` + `attachment` + CSP sandbox) e `/arquivos/u/<token>` (PUT/POST cru, uso único). Token de 256 bits só em memória, 30 min; o log leva só uma marca (hash curto). As tools ficam em `internal/mcp/arquivos.go` (`get_media`, `send_file`, `create_upload_url`). Nos testes, `subirCom` ajusta limites, relógio e a rede (`redeTeste`: DNS e endereços "públicos") do pacote; o falso tem uma CDN simulada (`PublicarMidia`, `Baixadas`, `EnvioFalso.Midia`).
 
+## Transcrição
+
+`internal/transcritor` é o serviço (subcomando `transcritor`, container sem rede) e o cliente do socket; `internal/transcricao`, a fila no hub e a chave da conta; a tabela, a busca e a fila em SQL ficam em `internal/mensagens/transcricoes.go`. A ingestão chama `AoVivo` depois do log de eventos, para o evento `mensagem` sair antes do `transcricao`. Áudio nunca vai para `midia/` pelo caminho automático. O transcritor não entra em rede nenhuma (ver o compose): ele abre arquivo de desconhecido.
+
 ## Regras
 
 - **Testes pela borda HTTP**: suba o servidor com `servidor.Novo`, diretório temporário e o cliente falso de `sessoes` (`FabricaFalsa`, ou `NovosFalsos` + `sessoes.NovoGerente` para comandar o falso: concluir pareamento, queda, pânico, reinício); verifique o que as rotas devolvem, não o detalhe interno.

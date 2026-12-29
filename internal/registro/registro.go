@@ -147,6 +147,8 @@ func (l *Log) Gravar(ctx context.Context, contaID string, ev eventos.Evento) (in
 		conv = v.Conversa
 	case *eventos.Apagada:
 		conv = v.Conversa
+	case *eventos.Transcricao:
+		conv = v.Conversa
 	case *eventos.Sessao:
 		horario = v.Horario
 	}
@@ -218,6 +220,10 @@ func comCursor(ev eventos.Evento, cursor int64) eventos.Evento {
 	case *eventos.Apagada:
 		c := *v
 		c.Cursor, c.Tipo = cursor, eventos.TipoApagada
+		return &c
+	case *eventos.Transcricao:
+		c := *v
+		c.Cursor, c.Tipo = cursor, eventos.TipoTranscricao
 		return &c
 	case *eventos.Sessao:
 		c := *v

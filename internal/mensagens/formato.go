@@ -56,22 +56,53 @@ func TipoLegivel(tipo string) string {
 	return tipo
 }
 
+// Duracao mostra os segundos como 0:07 ou 1:02:03.
+func Duracao(segundos uint32) string {
+	h, m, s := segundos/3600, segundos/60%60, segundos%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// marcaMidia é a mídia entre colchetes: "[documento: nome.pdf]" ou, num
+// áudio, a duração e o estado da transcrição ("[áudio 0:07, transcrito]").
+func marcaMidia(m Mensagem) string {
+	s := TipoLegivel(m.Midia.Tipo)
+	if m.Midia.Tipo == "audio" && m.Midia.Segundos > 0 {
+		s += " " + Duracao(m.Midia.Segundos)
+	}
+	if m.Midia.Arquivo != "" {
+		s += ": " + m.Midia.Arquivo
+	}
+	if t := m.Transcricao; t != nil {
+		switch {
+		case t.Estado == TranscricaoPendente:
+			s += ", transcrevendo"
+		case t.Estado == TranscricaoPronta && t.Texto == "":
+			s += ", sem fala"
+		case t.Estado == TranscricaoPronta:
+			s += ", transcrito"
+		}
+	}
+	return "[" + s + "]"
+}
+
 // Corpo é o conteúdo da mensagem numa linha: a mídia como "[documento:
-// nome.pdf]" seguida da legenda ou do texto. Com cortar > 0, o texto maior que
+// nome.pdf]" seguida da legenda, do texto ou da transcrição. Com cortar > 0, o texto maior que
 // isso vem cortado com o aviso de como ler inteiro.
 func Corpo(m Mensagem, cortar int) string {
 	texto := strings.TrimSpace(m.Texto)
+	if m.Transcricao != nil && m.Transcricao.Estado == TranscricaoPronta {
+		texto = strings.TrimSpace(texto + " " + m.Transcricao.Texto)
+	}
 	aviso := ""
 	if n := utf8.RuneCountInString(texto); cortar > 0 && n > cortar {
 		texto = strings.TrimSpace(string([]rune(texto)[:cortar])) + "…"
 		aviso = fmt.Sprintf(" (cortada: %s caracteres; get_message_context com o id para ler inteira)", milhar(n))
 	}
 	if m.Midia != nil {
-		midia := "[" + TipoLegivel(m.Midia.Tipo)
-		if m.Midia.Arquivo != "" {
-			midia += ": " + m.Midia.Arquivo
-		}
-		midia += "]"
+		midia := marcaMidia(m)
 		if texto == "" {
 			return midia + aviso
 		}

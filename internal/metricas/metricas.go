@@ -101,6 +101,10 @@ var ajuda = map[string]string{
 	"wa_conta_enviadas_24h":                        "Mensagens enviadas pela conta nas últimas 24 h, de qualquer aparelho.",
 	"wa_conta_conversas_24h":                       "Conversas distintas para as quais a conta enviou nas últimas 24 h.",
 	"wa_conta_conversas_novas_24h":                 "Conversas diretas com envio nas últimas 24 h sem nenhuma mensagem recebida da pessoa.",
+	"wa_transcricoes_total":                        "Áudios que saíram da fila de transcrição, por resultado (ok, falha, expirada).",
+	"wa_transcricao_duracao_segundos_total":        "Soma do tempo gasto por áudio, do download ao texto.",
+	"wa_transcricao_audio_segundos_total":          "Soma da duração dos áudios transcritos.",
+	"wa_transcricao_fila":                          "Áudios esperando transcrição.",
 	"wa_build_info":                                "Revisão do código em execução.",
 	"wa_backup_ok":                                 "1 se o último backup noturno (todas as contas juntas) deu certo.",
 	"wa_backup_ultimo_ok_timestamp_seconds":        "Fim do último backup bem-sucedido desde que o processo subiu.",
@@ -141,6 +145,10 @@ func zerosDaConta(tools []string) [][]string {
 		[]string{"wa_falhas_decifrar_total", "indisponivel", "false"},
 		[]string{"wa_falhas_decifrar_total", "indisponivel", "true"},
 	)
+	for _, r := range []string{"ok", "falha", "expirada"} {
+		z = append(z, []string{"wa_transcricoes_total", "resultado", r})
+	}
+	z = append(z, []string{"wa_transcricao_duracao_segundos_total"}, []string{"wa_transcricao_audio_segundos_total"})
 	for _, t := range tools {
 		z = append(z,
 			[]string{"mcp_tool_chamadas_total", "tool", t, "resultado", "ok"},
@@ -208,6 +216,13 @@ func (m *Metricas) Tool(conta, nome string, ok bool, d time.Duration, caracteres
 	m.inc("mcp_tool_chamadas_total", conta, "tool", nome, "resultado", r)
 	m.somar("mcp_tool_duracao_segundos_total", d.Seconds(), conta, "tool", nome)
 	m.somar("mcp_tool_resposta_caracteres_total", float64(caracteres), conta, "tool", nome)
+}
+
+// Transcricao conta um áudio que saiu da fila; segundos é a duração dele.
+func (m *Metricas) Transcricao(conta, resultado string, d time.Duration, segundos int) {
+	m.inc("wa_transcricoes_total", conta, "resultado", resultado)
+	m.somar("wa_transcricao_duracao_segundos_total", d.Seconds(), conta)
+	m.somar("wa_transcricao_audio_segundos_total", float64(segundos), conta)
 }
 
 // CabecalhosDeProxy marcam pedido que passou pela borda (Traefik, Pangolin).

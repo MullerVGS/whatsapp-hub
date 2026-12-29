@@ -31,6 +31,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/stream"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcricao"
 )
 
 // principal é o PUBLIC_URL dos testes deste arquivo: diferente do host do
@@ -76,10 +77,16 @@ func subirCompleto(t *testing.T) *completo {
 	if err := g.Iniciar(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// A fila sem Rodar: basta para o painel mostrar a chave.
+	transc, err := transcricao.Novo(transcricao.Opcoes{Bancos: bancos, Temp: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := &completo{
 		hub: &hub{
 			srv: httptest.NewServer(servidor.Novo(servidor.Opcoes{
 				Contas: store, Gerente: g, Mensagens: bancos, Eventos: log, Stream: tokens, OAuth: auth, Versao: "teste",
+				Transcricao: transc,
 			})),
 			dataDir: dir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing,
 		},

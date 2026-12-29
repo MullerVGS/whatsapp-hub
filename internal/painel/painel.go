@@ -51,7 +51,10 @@ type Painel struct {
 	Eventos *registro.Log
 	// Arquivos guarda os links de mídia, invalidados ao apagar a conta.
 	Arquivos *arqs.Servico
-	Log      *slog.Logger
+	// Transcreve diz que o serviço transcreve áudios; sem isso, Ajustes não
+	// mostra a chave.
+	Transcreve bool
+	Log        *slog.Logger
 }
 
 // Registrar põe as rotas do painel e dos estáticos no mux.
@@ -65,6 +68,7 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
 	mux.HandleFunc("GET /ajustes/confirmacao", p.OutrosConfirmacao)
 	mux.HandleFunc("POST /ajustes/confirmacao", p.MarcarConfirmacao)
+	mux.HandleFunc("POST /ajustes/transcricao", p.MarcarTranscricao)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
 	mux.HandleFunc("POST /desparear", p.Desparear)
@@ -172,6 +176,7 @@ type dadosInicio struct {
 
 type dadosAjustes struct {
 	Sessao      vistaSessao
+	Transcricao *vistaTranscricao
 	Confirmacao vistaConfirmacao
 	Tokens      vistaTokens
 	Apagar      vistaApagar

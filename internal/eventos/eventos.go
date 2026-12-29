@@ -26,6 +26,9 @@ const (
 	TipoEdicao   Tipo = "edicao"
 	TipoApagada  Tipo = "apagada"
 	TipoSessao   Tipo = "sessao"
+	// TipoTranscricao vem depois do evento da mensagem, quando o texto do
+	// áudio fica pronto.
+	TipoTranscricao Tipo = "transcricao"
 )
 
 // EstadoSessao é o estado da conexão do WhatsApp num evento de sessão.
@@ -109,6 +112,15 @@ type Apagada struct {
 	Conversa
 }
 
+// Transcricao é o texto do áudio MessageID. Remetente e Horario são os do
+// áudio. Texto vazio: ninguém fala nele.
+type Transcricao struct {
+	Base
+	Conversa
+	Texto   string `json:"texto"`
+	Cortado bool   `json:"cortado,omitempty"`
+}
+
 // Sessao é uma mudança no estado da conexão do WhatsApp.
 type Sessao struct {
 	Base
@@ -138,6 +150,8 @@ func Ler(data []byte) (Evento, error) {
 		ev = &Apagada{}
 	case TipoSessao:
 		ev = &Sessao{}
+	case TipoTranscricao:
+		ev = &Transcricao{}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrTipoDesconhecido, b.Tipo)
 	}

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/backup"
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
@@ -26,12 +27,14 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/stream"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcricao"
+	"github.com/MullerVGS/whatsapp-hub/internal/transcritor"
 )
 
 // revisao é o commit da imagem, gravado no build.
 var revisao = "desconhecida"
 
-const uso = `uso: whatsapp-hub [serve|backup|channel|importar]
+const uso = `uso: whatsapp-hub [serve|backup|channel|importar|transcritor]
 
   serve     roda o serviço (padrão), com o backup noturno agendado
   backup    faz o backup agora (DATA_DIR, BACKUP_DIR; ver README)
@@ -39,6 +42,8 @@ const uso = `uso: whatsapp-hub [serve|backup|channel|importar]
             para a sessão (HUB_URL, HUB_STREAM_TOKEN; ver README)
   importar  traz uma instância do fork para a conta de um e-mail, com o
             serviço parado (whatsapp-hub importar -h)
+  transcritor  serviço que transcreve os áudios, num container sem rede
+            (Dockerfile.transcritor); "transcritor saude" confere se atende
 `
 
 func main() {
@@ -56,6 +61,8 @@ func main() {
 		os.Exit(rodarChannel())
 	case "importar":
 		os.Exit(rodarImportar(os.Args[2:]))
+	case "transcritor":
+		os.Exit(rodarTranscritor(os.Args[2:]))
 	case "-h", "--help", "help":
 		fmt.Print(uso)
 		return
@@ -125,23 +132,39 @@ func serve() error {
 	defer ing.Parar()
 
 	gerente := sessoes.NovoGerente(store, sessoes.FabricaWhatsmeow(log), log)
+	arqs := arquivos.Novo(arquivos.Opcoes{Pasta: store.Pasta, Log: log})
+	met := metricas.Novo(metricas.Opcoes{Contas: store, Bancos: bancos, Backup: bk.Estado, Versao: revisao, Log: log})
+	var transc *transcricao.Servico
+	if cfg.TranscritorSocket == "" {
+		log.Warn("TRANSCRITOR_SOCKET vazio: transcrição de áudio desligada")
+	} else {
+		transc, err = transcricao.Novo(transcricao.Opcoes{
+			Motor: transcritor.NovoCliente(cfg.TranscritorSocket), Bancos: bancos, Sessoes: gerente, Eventos: eventosLog,
+			Arquivos: arqs, Metricas: met, Temp: cfg.TranscricaoTemp, Log: log,
+		})
+		if err != nil {
+			return fmt.Errorf("transcrição: %w", err)
+		}
+		ing.Transcricao = transc
+	}
 	ing.Ligar(gerente)
 	eventosLog.Ligar(gerente)
-	met := metricas.Novo(metricas.Opcoes{Contas: store, Bancos: bancos, Backup: bk.Estado, Versao: revisao, Log: log})
 	met.Ligar(gerente)
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
 		return err
 	}
 	go ing.Rodar(ctx, ingestao.ReconciliarACada)
-	go eventosLog.Rodar(ctx, time.Hour, func(ctx context.Context) ([]string, error) {
+	idsDasContas := func(ctx context.Context) ([]string, error) {
 		l, err := store.Listar(ctx)
 		ids := make([]string, len(l))
 		for i, c := range l {
 			ids[i] = c.ID
 		}
 		return ids, err
-	})
+	}
+	go eventosLog.Rodar(ctx, time.Hour, idsDasContas)
+	go transc.Rodar(ctx, idsDasContas)
 	if horario != nil {
 		go bk.Agendar(ctx, *horario)
 	} else {
@@ -152,6 +175,7 @@ func serve() error {
 		Addr: cfg.Addr,
 		Handler: servidor.Novo(servidor.Opcoes{
 			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Eventos: eventosLog, Stream: tokensStream, Versao: revisao, Metricas: met,
+			Arquivos: arqs, Transcricao: transc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -292,6 +316,29 @@ Rode com o serviço parado: a sessão só é carregada quando ele sobe.
 	fmt.Print(r)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whatsapp-hub importar:", err)
+		return 1
+	}
+	return 0
+}
+
+// rodarTranscritor roda o serviço de transcrição ou, com "saude", confere se
+// ele atende no socket.
+func rodarTranscritor(args []string) int {
+	cfg := transcritor.DoAmbiente(os.Getenv)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if len(args) > 0 && args[0] == "saude" {
+		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		if err := transcritor.NovoCliente(cfg.Socket).Saude(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "whatsapp-hub transcritor:", err)
+			return 1
+		}
+		return 0
+	}
+	cfg.Log = slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if err := transcritor.Rodar(ctx, cfg); err != nil {
+		cfg.Log.Error("encerrado com erro", "erro", err)
 		return 1
 	}
 	return 0

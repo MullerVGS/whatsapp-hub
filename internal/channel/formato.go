@@ -57,6 +57,19 @@ func formatar(ev eventos.Evento, cfg Config) (paramsCanal, bool) {
 			return paramsCanal{}, false
 		}
 		return paramsCanal{Content: cabecalho(e.Conversa, "apagou uma mensagem"), Meta: metaConversa(e.Base, e.Conversa)}, true
+	case *eventos.Transcricao:
+		if e.ViaAPI && !cfg.IncluirViaAPI {
+			return paramsCanal{}, false
+		}
+		corpo := "[áudio sem fala]"
+		if e.Texto != "" {
+			corpo = "[áudio transcrito] " + textoComCorte(e.Texto, e.Cortado)
+		}
+		n := paramsCanal{Content: cabecalho(e.Conversa, "") + ": " + corpo, Meta: metaConversa(e.Base, e.Conversa)}
+		if e.Cortado {
+			n.Meta["cortado"] = "true"
+		}
+		return n, true
 	case *eventos.Sessao:
 		conteudo := "Aviso do whatsapp-hub: " + descreverSessao(e.Estado)
 		if h := hora(e.Horario); h != "" {

@@ -39,10 +39,18 @@ type Registro interface {
 	MudancaAoVivo(ctx context.Context, contaID string, md registro.Mudanca)
 }
 
+// Transcricao põe na fila os áudios a transcrever (transcricao.Servico).
+type Transcricao interface {
+	AoVivo(ctx context.Context, contaID string, b *mensagens.Banco, m mensagens.Mensagem)
+}
+
 // Ingestor grava os eventos das contas nos bancos delas.
 type Ingestor struct {
 	// Registro, se não nil, recebe as mensagens ao vivo gravadas. Defina antes de Ligar.
 	Registro Registro
+	// Transcricao, se não nil, recebe as mensagens ao vivo já no log de
+	// eventos. Defina antes de Ligar.
+	Transcricao Transcricao
 
 	bancos *mensagens.Bancos
 	log    *slog.Logger
@@ -281,6 +289,9 @@ func (i *Ingestor) aoVivo(ctx context.Context, contaID string, b *mensagens.Banc
 	}
 	if i.Registro != nil {
 		i.Registro.MensagemAoVivo(ctx, contaID, m)
+	}
+	if i.Transcricao != nil {
+		i.Transcricao.AoVivo(ctx, contaID, b, m)
 	}
 	return nil
 }

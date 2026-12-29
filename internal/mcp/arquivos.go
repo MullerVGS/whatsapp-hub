@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow"
@@ -32,7 +33,8 @@ func registrarArquivos(s *Servico, srv *sdk.Server) {
 		Descricao: "Download the media of a WhatsApp message. Images come back as image content (reduced to " +
 			"1568 px / 1 MB when larger); documents, audio and video (or the original image with as_file=true) " +
 			"as JSON with filename, mimetype, size_bytes, path, download_url (temporary HTTPS link, 30 min, no " +
-			"login: curl -o name '<download_url>') and content_base64 up to 15 MB. path can be passed to " +
+			"login: curl -o name '<download_url>') and content_base64 up to 15 MB. Audio also brings transcription, " +
+			"the spoken text; when it is not ready in time, note says so and a later call has it. path can be passed to " +
 			"send_file(file_path=...) to forward the file.",
 		Anotacoes: &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: verdade(false), IdempotentHint: true, OpenWorldHint: verdade(true)},
 		Padroes:   map[string]any{"as_file": false, "include_content": true},
@@ -103,6 +105,7 @@ type respostaMidia struct {
 	ContentBase64        string `json:"content_base64,omitempty"`
 	ContentOmitted       string `json:"content_omitted,omitempty"`
 	Note                 string `json:"note,omitempty"`
+	Transcription        string `json:"transcription,omitempty"`
 }
 
 func jsonTexto(v any) (*sdk.CallToolResult, error) {
@@ -111,6 +114,26 @@ func jsonTexto(v any) (*sdk.CallToolResult, error) {
 		return nil, errors.New("erro interno ao montar a resposta")
 	}
 	return Texto(string(b)), nil
+}
+
+// esperaTranscricao é quanto o get_media segura a resposta pelo texto do áudio.
+const esperaTranscricao = 25 * time.Second
+
+func (s *Servico) transcricao(ctx context.Context, c *Chamada, m mensagens.Mensagem) (texto, nota string) {
+	m, err := s.o.Transcricao.Pedir(ctx, c.Conta.ID, c.Banco, m, esperaTranscricao)
+	t := m.Transcricao
+	switch {
+	case err != nil || t == nil || t.Estado == mensagens.TranscricaoFalhou:
+		if err != nil {
+			s.o.Log.Warn("mcp: pedir transcrição", "conta", c.Conta.ID, "erro", err)
+		}
+		return "", "não foi possível transcrever este áudio"
+	case t.Estado == mensagens.TranscricaoPendente:
+		return "", "a transcrição ainda não está pronta; chame get_media de novo daqui a pouco"
+	case t.Texto == "":
+		return "", "o áudio não tem fala"
+	}
+	return t.Texto, ""
 }
 
 func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*sdk.CallToolResult, error) {
@@ -191,6 +214,9 @@ func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*s
 	r := respostaMidia{
 		Success: true, MessageID: m.ID, ChatJID: m.ChatJID, Type: md.Tipo, Filename: nome,
 		Mimetype: mime, SizeBytes: info.Size(), Path: rel, Note: nota,
+	}
+	if md.Tipo == "audio" && s.o.Transcricao != nil {
+		r.Transcription, r.Note = s.transcricao(ctx, c, m)
 	}
 	if c.Base != "" {
 		if u, exp, err := s.o.Arquivos.LinkDownload(c.Base, c.Conta.ID, rel, nome); err == nil {

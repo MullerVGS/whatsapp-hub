@@ -156,7 +156,8 @@ type Citacoes struct {
 	Mensagens []Mensagem
 }
 
-// Citacoes acha as mensagens que citam algum dos termos no texto, pelo índice
+// Citacoes acha as mensagens que citam algum dos termos no texto ou na
+// transcrição do áudio, pelo índice
 // FTS5: palavra inteira (sem prefixo), sem diferenciar acento e caixa; um
 // termo de várias palavras vale como frase. O nome do arquivo de uma mídia
 // não conta, só o texto. status@broadcast fica de fora. Sem nenhum termo
@@ -191,8 +192,8 @@ func (b *Banco) Citacoes(ctx context.Context, termos []string, f FiltroCitacoes)
 			continue
 		}
 		rows, err := b.q.QueryContext(ctx, `SELECT m.pk, m.timestamp FROM messages m
-			WHERE m.pk IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?) AND `+strings.Join(where, " AND "),
-			append([]any{"content : " + frase}, args...)...)
+			WHERE m.pk IN (`+achadosFTS+`) AND `+strings.Join(where, " AND "),
+			append([]any{"content : " + frase, frase}, args...)...)
 		if err != nil {
 			return Citacoes{}, err
 		}
