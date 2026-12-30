@@ -61,7 +61,7 @@ services:
         max-file: "2"
 
   newt:
-    image: fosrl/newt:1.19.0
+    image: fosrl/newt:1.23.0
     container_name: newt-whatsapp-hub
     restart: unless-stopped
     env_file:
