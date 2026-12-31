@@ -122,8 +122,16 @@ func (s *Servico) ApagarConta(ctx context.Context, conta string, email string) e
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM oauth_autorizacoes WHERE conta_id = ?`, conta); err != nil {
 		return fmt.Errorf("apagar autorizações: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM contas_chaves WHERE conta_id = ?`, conta); err != nil {
+		return fmt.Errorf("apagar a chave: %w", err)
+	}
 	s.esquecerCodigos(func(c codigo) bool { return c.contaID == conta })
 	s.mu.Lock()
+	for k, e := range s.entradas {
+		if e.contaID == conta {
+			delete(s.entradas, k)
+		}
+	}
 	for k, p := range s.pedidos {
 		if p.email == email {
 			delete(s.pedidos, k)

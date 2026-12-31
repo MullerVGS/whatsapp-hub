@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/cofre"
 )
 
 // Tokens e segredos de cliente só como hash. O hash é o do fork:
@@ -119,19 +121,30 @@ type Token struct {
 	Escopos  []string
 	Resource string
 	ExpiraEm time.Time
+	// caixa é a privada da conta trancada com este token (nil se foi emitido
+	// antes da chave). anterior é o hash do refresh que este substituiu,
+	// enquanto ele ainda vale.
+	caixa    []byte
+	anterior string
 }
 
 // GravarToken guarda um token pelo hash (usado na emissão e na importação).
-func (s *Servico) GravarToken(ctx context.Context, t Token) error {
+func (s *Servico) GravarToken(ctx context.Context, t Token) error { return gravarToken(ctx, s.db, t) }
+
+type executor interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}
+
+func gravarToken(ctx context.Context, db executor, t Token) error {
 	if t.Tipo != "access" && t.Tipo != "refresh" {
 		return fmt.Errorf("tipo de token inválido: %q", t.Tipo)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, tipo, conta_id, client_id, escopos, resource, expira_em)
-		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?)
+	_, err := db.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, tipo, conta_id, client_id, escopos, resource, expira_em, caixa, anterior)
+		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''))
 		ON CONFLICT(hash) DO UPDATE SET tipo = excluded.tipo, conta_id = excluded.conta_id,
 			client_id = excluded.client_id, escopos = excluded.escopos, resource = excluded.resource,
-			expira_em = excluded.expira_em`,
-		t.Hash, t.Tipo, t.ContaID, t.ClientID, strings.Join(t.Escopos, " "), t.Resource, t.ExpiraEm.Unix())
+			expira_em = excluded.expira_em, caixa = excluded.caixa, anterior = excluded.anterior`,
+		t.Hash, t.Tipo, t.ContaID, t.ClientID, strings.Join(t.Escopos, " "), t.Resource, t.ExpiraEm.Unix(), t.caixa, t.anterior)
 	return err
 }
 
@@ -139,11 +152,11 @@ func (s *Servico) GravarToken(ctx context.Context, t Token) error {
 func (s *Servico) tokenValido(ctx context.Context, tipo, token string) (*Token, error) {
 	t := Token{Hash: Hash(token), Tipo: tipo}
 	var escopos string
-	var resource sql.NullString
+	var resource, anterior sql.NullString
 	var expira int64
-	err := s.db.QueryRowContext(ctx, `SELECT conta_id, client_id, escopos, resource, expira_em
+	err := s.db.QueryRowContext(ctx, `SELECT conta_id, client_id, escopos, resource, expira_em, caixa, anterior
 		FROM oauth_tokens WHERE hash = ? AND tipo = ?`, t.Hash, tipo).
-		Scan(&t.ContaID, &t.ClientID, &escopos, &resource, &expira)
+		Scan(&t.ContaID, &t.ClientID, &escopos, &resource, &expira, &t.caixa, &anterior)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -151,7 +164,7 @@ func (s *Servico) tokenValido(ctx context.Context, tipo, token string) (*Token, 
 		return nil, err
 	}
 	t.Escopos = strings.Fields(escopos)
-	t.Resource = resource.String
+	t.Resource, t.anterior = resource.String, anterior.String
 	t.ExpiraEm = time.Unix(expira, 0)
 	if !t.ExpiraEm.After(time.Now()) {
 		return nil, nil
@@ -164,21 +177,76 @@ func (s *Servico) apagarToken(ctx context.Context, hash string) error {
 	return err
 }
 
-// emitir cria o par acesso + refresh, como o _issue do fork.
-func (s *Servico) emitir(ctx context.Context, contaID, clientID string, escopos []string, resource string) (respostaToken, error) {
+// toleranciaRefresh é até quando o refresh substituído ainda vale, se o novo
+// nunca foi usado: o cliente que perdeu a resposta repete e segue, em vez de a
+// pessoa ter de reconectar.
+const toleranciaRefresh = 10 * time.Minute
+
+// primeiroUso aposenta o refresh que este token substituiu: o cliente recebeu
+// o par novo.
+func (s *Servico) primeiroUso(ctx context.Context, t *Token) error {
+	if t.anterior == "" {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE hash = ?`, t.anterior); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET anterior = NULL WHERE anterior = ?`, t.anterior); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// emitir cria o par acesso + refresh, como o _issue do fork, com a privada da
+// conta trancada em cada um (privada nil = conta sem chave). antigo é o
+// refresh que o par substitui: sai na hora ou, em conta com chave, depois da
+// tolerância.
+func (s *Servico) emitir(ctx context.Context, contaID, clientID string, escopos []string, resource string, privada []byte, antigo *Token) (respostaToken, error) {
 	agora := time.Now()
 	acesso, refresh := aleatorio(32), aleatorio(32)
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE expira_em <= ?`, agora.Unix()); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return respostaToken{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE expira_em <= ?`, agora.Unix()); err != nil {
 		return respostaToken{}, err
 	}
 	base := Token{ContaID: contaID, ClientID: clientID, Escopos: escopos, Resource: resource}
+	if antigo != nil {
+		q, args := `DELETE FROM oauth_tokens WHERE hash = ?`, []any{antigo.Hash}
+		if privada != nil {
+			base.anterior = antigo.Hash
+			q, args = `UPDATE oauth_tokens SET expira_em = MIN(expira_em, ?) WHERE hash = ?`, []any{agora.Add(toleranciaRefresh).Unix(), antigo.Hash}
+		}
+		r, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return respostaToken{}, err
+		}
+		if n, _ := r.RowsAffected(); n == 0 {
+			return respostaToken{}, errRefreshUsado
+		}
+	}
 	a, r := base, base
 	a.Hash, a.Tipo, a.ExpiraEm = Hash(acesso), "access", agora.Add(s.acesso)
 	r.Hash, r.Tipo, r.ExpiraEm = Hash(refresh), "refresh", agora.Add(s.refresh)
-	for _, t := range []Token{a, r} {
-		if err := s.GravarToken(ctx, t); err != nil {
+	for i, t := range []Token{a, r} {
+		if privada != nil {
+			if t.caixa, err = cofre.Trancar([]string{acesso, refresh}[i], contaID, privada); err != nil {
+				return respostaToken{}, err
+			}
+		}
+		if err := gravarToken(ctx, tx, t); err != nil {
 			return respostaToken{}, err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return respostaToken{}, err
 	}
 	s.log.Info("oauth: token emitido", "conta", contaID, "client_id", clientID)
 	return respostaToken{
@@ -189,6 +257,8 @@ func (s *Servico) emitir(ctx context.Context, contaID, clientID string, escopos 
 		Scope:        strings.Join(escopos, " "),
 	}, nil
 }
+
+var errRefreshUsado = errors.New("refresh já usado")
 
 // aleatorio imita secrets.token_urlsafe(n): n bytes em base64url sem padding.
 func aleatorio(n int) string {

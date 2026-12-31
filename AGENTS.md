@@ -49,6 +49,14 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 
 `internal/arquivos` guarda a mídia por conta (`<pasta da conta>/midia/<chat>/<id>_<nome>` e `uploads/<hex>/<nome>`, guardados 6 h com cota de 8 GB) e serve `/arquivos/d/<token>` (GET/HEAD/Range, `octet-stream` + `attachment` + CSP sandbox) e `/arquivos/u/<token>` (PUT/POST cru, uso único). Token de 256 bits só em memória, 30 min; o log leva só uma marca (hash curto). As tools ficam em `internal/mcp/arquivos.go` (`get_media`, `send_file`, `create_upload_url`). Nos testes, `subirCom` ajusta limites, relógio e a rede (`redeTeste`: DNS e endereços "públicos") do pacote; o falso tem uma CDN simulada (`PublicarMidia`, `Baixadas`, `EnvioFalso.Midia`).
 
+## Chave da conta
+
+`internal/cofre` tranca e sela; `internal/identidade` é o cliente do provedor de login (OIDC), com o de mentira em `identidade/provedorteste`; `internal/oauth/chaves.go` cria a chave, abre pelo token e encerra a transição, e `internal/oauth/entrada.go` leva a pessoa ao provedor depois do Autorizar e a recebe em `/login/retorno` (atrás do SSO). O README explica o desenho.
+
+- A privada vive só durante o pedido (`oauth.Acesso.Privada`) ou no código OAuth, em memória. Nunca vai para log, métrica, resposta ou disco.
+- Conta com chave e token que não a abre = token inválido: o cliente reconecta.
+- Sem `OIDC_*` tudo funciona como antes, sem chave. `Opcoes.Identidade` nil nos testes que não tratam disso.
+
 ## Transcrição
 
 `internal/transcritor` é o serviço (subcomando `transcritor`, container sem rede) e o cliente do socket; `internal/transcricao`, a fila no hub e a chave da conta; a tabela, a busca e a fila em SQL ficam em `internal/mensagens/transcricoes.go`. A ingestão chama `AoVivo` depois do log de eventos, para o evento `mensagem` sair antes do `transcricao`. Áudio nunca vai para `midia/` pelo caminho automático. O transcritor não entra em rede nenhuma (ver o compose): ele abre arquivo de desconhecido.

@@ -23,6 +23,10 @@ type Config struct {
 	EmailApelidos map[string]string
 	// Callbacks OAuth aceitos (OAUTH_ALLOWED_REDIRECT_URIS); vazio = os do fork.
 	Callbacks []string
+	// Provedor de login das pessoas (OIDC_ISSUER, OIDC_CLIENT_ID e
+	// OIDC_CLIENT_SECRET), que guarda a chave de cada uma. Os três vazios =
+	// contas sem chave.
+	OIDCEmissor, OIDCCliente, OIDCSegredo string
 	// Validade dos tokens (OAUTH_ACCESS_TTL e OAUTH_REFRESH_TTL, em segundos); zero = padrão.
 	DuracaoAcesso  time.Duration
 	DuracaoRefresh time.Duration
@@ -52,6 +56,9 @@ func DoAmbiente() Config {
 		Apelidos:       lista(os.Getenv("PUBLIC_URL_APELIDOS")),
 		EmailApelidos:  pares(os.Getenv("EMAIL_APELIDOS")),
 		Callbacks:      lista(os.Getenv("OAUTH_ALLOWED_REDIRECT_URIS")),
+		OIDCEmissor:    strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
+		OIDCCliente:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCSegredo:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
 		DuracaoAcesso:  segundos(os.Getenv("OAUTH_ACCESS_TTL")),
 		DuracaoRefresh: segundos(os.Getenv("OAUTH_REFRESH_TTL")),
 

@@ -18,6 +18,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/identidade"
 	"github.com/MullerVGS/whatsapp-hub/internal/importar"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -101,13 +102,21 @@ func serve() error {
 		return err
 	}
 
+	// Configuração pela metade não sobe: as contas ficariam sem chave em silêncio.
+	var provedor *identidade.Provedor
+	if cfg.OIDCEmissor+cfg.OIDCCliente+cfg.OIDCSegredo == "" {
+		log.Warn("OIDC_ISSUER vazio: contas sem chave")
+	} else if provedor, err = identidade.Novo(identidade.Opcoes{Emissor: cfg.OIDCEmissor, ClienteID: cfg.OIDCCliente, Segredo: cfg.OIDCSegredo}); err != nil {
+		return err
+	}
+
 	var auth *oauth.Servico
 	if cfg.URLPublica == "" {
 		log.Warn("PUBLIC_URL vazio: OAuth desligado")
 	} else {
 		auth, err = oauth.Novo(oauth.Opcoes{
 			DataDir: cfg.DataDir, Contas: store, URLPublica: cfg.URLPublica, Apelidos: cfg.Apelidos,
-			Callbacks: cfg.Callbacks, DuracaoAcesso: cfg.DuracaoAcesso, DuracaoRefresh: cfg.DuracaoRefresh, Log: log,
+			Callbacks: cfg.Callbacks, DuracaoAcesso: cfg.DuracaoAcesso, DuracaoRefresh: cfg.DuracaoRefresh, Log: log, Identidade: provedor,
 		})
 		if err != nil {
 			return err
@@ -164,6 +173,9 @@ func serve() error {
 		return ids, err
 	}
 	go eventosLog.Rodar(ctx, time.Hour, idsDasContas)
+	if auth != nil && provedor != nil {
+		go auth.RodarChaves(ctx, time.Hour)
+	}
 	go transc.Rodar(ctx, idsDasContas)
 	if horario != nil {
 		go bk.Agendar(ctx, *horario)

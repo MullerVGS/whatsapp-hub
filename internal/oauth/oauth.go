@@ -6,6 +6,9 @@
 // /.well-known/*) passam pela borda sem SSO e nunca leem esse cabeçalho.
 // Tokens e segredos de cliente ficam no hub.db só como hash SHA-256 (hex), o
 // mesmo cálculo do fork, para os tokens importados continuarem valendo.
+//
+// Com o provedor de login ligado, o Autorizar passa por ele e cada token leva a
+// chave da conta trancada (chaves.go).
 package oauth
 
 import (
@@ -23,6 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/identidade"
 )
 
 // Escopo é o único escopo do serviço.
@@ -67,6 +71,9 @@ type Opcoes struct {
 	DuracaoAcesso  time.Duration
 	DuracaoRefresh time.Duration
 	Log            *slog.Logger
+	// Identidade é o provedor de login das pessoas, que guarda a chave de cada
+	// uma; nil deixa as contas sem chave e autoriza só pelo SSO.
+	Identidade *identidade.Provedor
 }
 
 // Pareamento liga o consentimento ao número da conta: sem número pareado, o
@@ -88,12 +95,16 @@ type Servico struct {
 	refresh   time.Duration
 	log       *slog.Logger
 
+	identidade *identidade.Provedor
+
 	// Pareamento é posto pelo servidor antes de atender; nil não exige número.
 	Pareamento Pareamento
 
 	mu      sync.Mutex
 	pedidos map[string]pedido
 	codigos map[string]codigo
+	// entradas são os logins no provedor em andamento, pelo state.
+	entradas map[string]entrada
 	// usos é a última gravação de "usado em" por conta e cliente.
 	usos map[chaveUso]time.Time
 }
@@ -132,21 +143,30 @@ func Novo(o Opcoes) (*Servico, error) {
 	}
 
 	dsn := "file:" + filepath.Join(o.DataDir, "hub.db") +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=secure_delete(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + schemaAutorizacoes); err != nil {
+	if _, err := db.Exec(schema + schemaAutorizacoes + schemaChaves); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema oauth: %w", err)
 	}
-	return &Servico{
+	if err := migrarTokens(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema oauth: %w", err)
+	}
+	s := &Servico{
 		db: db, contas: o.Contas, bases: bases, callbacks: o.Callbacks,
 		acesso: o.DuracaoAcesso, refresh: o.DuracaoRefresh, log: o.Log,
 		pedidos: map[string]pedido{}, codigos: map[string]codigo{}, usos: map[chaveUso]time.Time{},
-	}, nil
+		entradas: map[string]entrada{}, identidade: o.Identidade,
+	}
+	if s.identidade != nil {
+		o.Contas.Identificar = s.contaDaPessoa
+	}
+	return s, nil
 }
 
 // Fechar fecha a conexão com o hub.db.
@@ -162,6 +182,7 @@ func (s *Servico) Registrar(mux *http.ServeMux) {
 	mux.Handle("/revoke", cors(s.revogar, "POST, OPTIONS"))
 	mux.HandleFunc("/authorize", s.autorizar)
 	mux.HandleFunc("/login", s.login)
+	mux.HandleFunc("GET "+caminhoRetorno, s.retorno)
 }
 
 // base devolve o endereço público por onde o pedido chegou (principal ou

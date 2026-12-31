@@ -24,6 +24,9 @@ type Acesso struct {
 	ClienteID string
 	Escopos   []string
 	ExpiraEm  time.Time
+	// Privada abre os dados da conta e vive só durante o pedido; nil se a
+	// conta ainda não tem chave.
+	Privada []byte
 }
 
 type chaveAcesso struct{}
@@ -56,7 +59,17 @@ func (s *Servico) Verificar(ctx context.Context, token string) (Acesso, error) {
 	if err != nil {
 		return Acesso{}, fmt.Errorf("ler conta do token: %w", err)
 	}
-	return Acesso{Conta: c, ClienteID: t.ClientID, Escopos: t.Escopos, ExpiraEm: t.ExpiraEm}, nil
+	privada, err := s.privadaDoToken(ctx, t, token)
+	if errors.Is(err, ErrSemChave) {
+		return Acesso{}, ErrTokenInvalido
+	}
+	if err != nil {
+		return Acesso{}, fmt.Errorf("abrir a chave da conta: %w", err)
+	}
+	if err := s.primeiroUso(ctx, t); err != nil {
+		return Acesso{}, fmt.Errorf("aposentar o refresh anterior: %w", err)
+	}
+	return Acesso{Conta: c, ClienteID: t.ClientID, Escopos: t.Escopos, ExpiraEm: t.ExpiraEm, Privada: privada}, nil
 }
 
 // Exigir protege um handler: com Authorization: Bearer válido e escopo mcp,

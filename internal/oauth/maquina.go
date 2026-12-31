@@ -5,12 +5,14 @@ package oauth
 // que o fork usava (handlers register, token e revoke).
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -300,7 +302,7 @@ func (s *Servico) token(w http.ResponseWriter, r *http.Request) {
 			falha("invalid_grant", "código já usado")
 			return
 		}
-		resp, err := s.emitir(r.Context(), cod.contaID, cli.ClientID, cod.escopos, cod.resource)
+		resp, err := s.emitirDoCodigo(r.Context(), cod, cli.ClientID)
 		if err != nil {
 			s.log.Error("oauth: emitir token", "erro", err)
 			responder(http.StatusInternalServerError, erroOAuth{"server_error", ""})
@@ -329,12 +331,26 @@ func (s *Servico) token(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if err := s.apagarToken(r.Context(), antigo.Hash); err != nil {
-			s.log.Error("oauth: apagar refresh", "erro", err)
+		privada, err := s.privadaDoToken(r.Context(), antigo, f.Get("refresh_token"))
+		if errors.Is(err, ErrSemChave) {
+			// Conector que não renovou durante a transição: a pessoa reconecta.
+			s.log.Info("oauth: conector sem a chave da conta", "conta", antigo.ContaID, "client_id", cli.ClientID)
+			falha("invalid_grant", "refresh token does not exist")
+			return
+		}
+		if err == nil {
+			err = s.primeiroUso(r.Context(), antigo)
+		}
+		if err != nil {
+			s.log.Error("oauth: abrir a chave da conta", "erro", err)
 			responder(http.StatusInternalServerError, erroOAuth{"server_error", ""})
 			return
 		}
-		resp, err := s.emitir(r.Context(), antigo.ContaID, cli.ClientID, escopos, antigo.Resource)
+		resp, err := s.emitir(r.Context(), antigo.ContaID, cli.ClientID, escopos, antigo.Resource, privada, antigo)
+		if errors.Is(err, errRefreshUsado) {
+			falha("invalid_grant", "refresh token does not exist")
+			return
+		}
 		if err != nil {
 			s.log.Error("oauth: emitir token", "erro", err)
 			responder(http.StatusInternalServerError, erroOAuth{"server_error", ""})
@@ -342,6 +358,25 @@ func (s *Servico) token(w http.ResponseWriter, r *http.Request) {
 		}
 		responder(http.StatusOK, resp)
 	}
+}
+
+// emitirDoCodigo emite o primeiro par de um consentimento. Sem a privada no
+// código (autorizado antes de a conta ter chave), usa a da transição.
+func (s *Servico) emitirDoCodigo(ctx context.Context, c codigo, clientID string) (respostaToken, error) {
+	privada := c.privada
+	if privada == nil {
+		k, err := s.chave(ctx, c.contaID)
+		if err != nil {
+			return respostaToken{}, err
+		}
+		if k != nil {
+			if len(k.privada) == 0 {
+				return respostaToken{}, ErrSemChave
+			}
+			privada = k.privada
+		}
+	}
+	return s.emitir(ctx, c.contaID, clientID, c.escopos, c.resource, privada, nil)
 }
 
 // --- /revoke (RFC 7009) ------------------------------------------------------
@@ -377,7 +412,11 @@ func (s *Servico) revogar(w http.ResponseWriter, r *http.Request) {
 		}
 		// Token de outro cliente: responde 200 sem revogar, como o SDK.
 		if t.ClientID == cli.ClientID {
-			if err := s.apagarToken(r.Context(), t.Hash); err != nil {
+			err := s.primeiroUso(r.Context(), t)
+			if err == nil {
+				err = s.apagarToken(r.Context(), t.Hash)
+			}
+			if err != nil {
 				s.log.Error("oauth: revogar", "erro", err)
 			} else {
 				s.log.Info("oauth: token revogado", "conta", t.ContaID, "client_id", t.ClientID, "tipo", tipo)

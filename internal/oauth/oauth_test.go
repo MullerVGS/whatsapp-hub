@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/identidade"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -40,7 +41,10 @@ type ambiente struct {
 // subir liga o serviço como em produção (servidor.Novo com OAuth), num
 // diretório temporário. /teste-mcp é uma rota de teste protegida pelo
 // middleware, que devolve o que ele pôs no contexto.
-func subir(t *testing.T) *ambiente {
+func subir(t *testing.T) *ambiente { return subirCom(t, nil) }
+
+// subirCom liga também o provedor de login; nil = contas sem chave.
+func subirCom(t *testing.T, provedor *identidade.Provedor) *ambiente {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := contas.Abrir(dir)
@@ -55,7 +59,7 @@ func subir(t *testing.T) *ambiente {
 	t.Cleanup(a.srv.Close)
 
 	log := slog.New(slog.NewTextHandler(a.logs, nil))
-	a.auth, err = oauth.Novo(oauth.Opcoes{DataDir: dir, Contas: store, URLPublica: a.srv.URL, Apelidos: []string{apelido}, Log: log})
+	a.auth, err = oauth.Novo(oauth.Opcoes{DataDir: dir, Contas: store, URLPublica: a.srv.URL, Apelidos: []string{apelido}, Log: log, Identidade: provedor})
 	if err != nil {
 		t.Fatal(err)
 	}

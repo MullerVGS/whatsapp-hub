@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,11 @@ type Store struct {
 	dataDir string
 	// apelidos leva um e-mail do SSO à conta de outro (UsarApelidos).
 	apelidos map[string]string
+
+	// Identificar acha a conta de um e-mail que o registro não conhece, antes
+	// de criar uma ("" = nenhuma): a mesma pessoa com o e-mail trocado no
+	// provedor de login. nil = todo e-mail novo é conta nova.
+	Identificar func(ctx context.Context, email string) (contaID string, err error)
 }
 
 // UsarApelidos faz ObterOuCriar levar cada e-mail de origem à conta do
@@ -71,6 +77,14 @@ func Abrir(dataDir string) (*Store, error) {
 		id TEXT PRIMARY KEY,
 		email TEXT NOT NULL UNIQUE,
 		criada_em TIMESTAMP NOT NULL
+	)`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema de contas: %w", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS contas_emails (
+		email TEXT PRIMARY KEY,
+		conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		em INTEGER NOT NULL
 	)`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema de contas: %w", err)
@@ -122,6 +136,13 @@ func (s *Store) ObterOuCriar(ctx context.Context, email string) (Conta, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Conta{}, err
 	}
+	c, err = s.porOutroEmail(ctx, email)
+	if err == nil {
+		return c, os.MkdirAll(s.Pasta(c.ID), 0o700)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Conta{}, err
+	}
 	c = Conta{ID: novoID(), Email: email, CriadaEm: time.Now().UTC()}
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO contas (id, email, criada_em) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING`,
@@ -133,6 +154,59 @@ func (s *Store) ObterOuCriar(ctx context.Context, email string) (Conta, error) {
 		return Conta{}, err
 	}
 	return c, os.MkdirAll(s.Pasta(c.ID), 0o700)
+}
+
+// porOutroEmail acha a conta por um e-mail que não é o dela: um já visto da
+// mesma pessoa ou, na primeira vez, o que Identificar disser. sql.ErrNoRows se
+// não é de ninguém.
+func (s *Store) porOutroEmail(ctx context.Context, email string) (Conta, error) {
+	const porID = `SELECT id, email, criada_em, pareada_em FROM contas WHERE id = `
+	c, err := lerConta(s.db.QueryRowContext(ctx, porID+`(SELECT conta_id FROM contas_emails WHERE email = ?)`, email))
+	if err == nil || !errors.Is(err, sql.ErrNoRows) || s.Identificar == nil {
+		return c, err
+	}
+	id, err := s.Identificar(ctx, email)
+	if err != nil {
+		return Conta{}, fmt.Errorf("identificar a pessoa: %w", err)
+	}
+	if id == "" {
+		return Conta{}, sql.ErrNoRows
+	}
+	if c, err = lerConta(s.db.QueryRowContext(ctx, porID+`?`, id)); err != nil {
+		return Conta{}, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO contas_emails (email, conta_id, em) VALUES (?, ?, ?)
+		ON CONFLICT(email) DO UPDATE SET conta_id = excluded.conta_id, em = excluded.em`, email, id, time.Now().Unix())
+	return c, err
+}
+
+// Emails devolve os e-mails que levam à conta: o dela, os apelidos e os já
+// vistos da mesma pessoa. Vazio para a conta que um apelido deixou
+// inalcançável.
+func (s *Store) Emails(ctx context.Context, c Conta) ([]string, error) {
+	if _, ok := s.apelidos[c.Email]; ok {
+		return nil, nil
+	}
+	lista := []string{c.Email}
+	for de, para := range s.apelidos {
+		if para == c.Email {
+			lista = append(lista, de)
+		}
+	}
+	slices.Sort(lista[1:])
+	rows, err := s.db.QueryContext(ctx, `SELECT email FROM contas_emails WHERE conta_id = ? ORDER BY em DESC, email`, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		lista = append(lista, e)
+	}
+	return lista, rows.Err()
 }
 
 // Listar devolve todas as contas, das mais antigas para as mais novas.
@@ -156,10 +230,13 @@ func (s *Store) Listar(ctx context.Context) ([]Conta, error) {
 }
 
 func (s *Store) porEmail(ctx context.Context, email string) (Conta, error) {
+	return lerConta(s.db.QueryRowContext(ctx, `SELECT id, email, criada_em, pareada_em FROM contas WHERE email = ?`, email))
+}
+
+func lerConta(r *sql.Row) (Conta, error) {
 	var c Conta
 	var pareada sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT id, email, criada_em, pareada_em FROM contas WHERE email = ?`, email).
-		Scan(&c.ID, &c.Email, &c.CriadaEm, &pareada)
+	err := r.Scan(&c.ID, &c.Email, &c.CriadaEm, &pareada)
 	c.PareadaEm = deUnix(pareada)
 	return c, err
 }

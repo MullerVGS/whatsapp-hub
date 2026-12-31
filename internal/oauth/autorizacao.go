@@ -47,6 +47,8 @@ type codigo struct {
 	redirectURI       string
 	redirectExplicito bool
 	resource          string
+	// privada é a chave da conta, aberta no login da pessoa. Só em memória.
+	privada []byte
 }
 
 func cabecalhosPagina(w http.ResponseWriter) {
@@ -205,7 +207,7 @@ func (s *Servico) autorizar(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	cabecalhosPagina(w)
-	http.Redirect(w, r, s.base(r)+"/login?txn="+url.QueryEscape(txn), http.StatusFound)
+	http.Redirect(w, r, s.baseDoLogin(r)+"/login?txn="+url.QueryEscape(txn), http.StatusFound)
 }
 
 func (s *Servico) faltaParear(contaID string) bool {
@@ -257,21 +259,15 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, s.base(r)+"/login?txn="+url.QueryEscape(txn), http.StatusSeeOther)
 			return
 		}
+		if s.identidade != nil {
+			s.mu.Unlock()
+			s.irAoProvedor(w, r, conta.ID, txn, p)
+			return
+		}
 		delete(s.pedidos, txn)
-		cod := aleatorio(32)
-		s.codigos[cod] = codigo{
-			expira: time.Now().Add(duracaoCodigo), contaID: conta.ID, clientID: p.clientID,
-			escopos: p.escopos, desafio: p.desafio, redirectURI: p.redirectURI,
-			redirectExplicito: p.redirectExplicito, resource: p.resource,
-		}
 		s.mu.Unlock()
-		s.log.Info("oauth: acesso autorizado", "conta", conta.ID, "client_id", p.clientID)
-		if err := s.marcarAutorizado(r.Context(), conta.ID, p.clientID); err != nil {
-			s.log.Warn("oauth: guardar data da autorização", "conta", conta.ID, "erro", err)
-		}
-		http.SetCookie(w, &http.Cookie{Name: cookieCSRF, Value: "", Path: "/login", MaxAge: -1,
-			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-		redirecionar(w, r, p.redirectURI, map[string]string{"code": cod, "state": p.state})
+		apagarCookie(w, cookieCSRF, http.SameSiteStrictMode)
+		s.concluir(w, r, conta.ID, p, nil)
 		return
 	}
 
@@ -298,7 +294,28 @@ func (s *Servico) login(w http.ResponseWriter, r *http.Request) {
 	s.pagina(w, http.StatusOK, dadosPagina{Titulo: "Autorizar acesso", Cliente: nome, Email: conta.Email, Pedido: txn, CSRF: csrf})
 }
 
-// limpar descarta pedidos e códigos vencidos; chame com s.mu travado.
+// concluir dá o código ao aplicativo: a pessoa autorizou.
+func (s *Servico) concluir(w http.ResponseWriter, r *http.Request, contaID string, p pedido, privada []byte) {
+	cod := aleatorio(32)
+	s.mu.Lock()
+	s.codigos[cod] = codigo{
+		expira: time.Now().Add(duracaoCodigo), contaID: contaID, clientID: p.clientID,
+		escopos: p.escopos, desafio: p.desafio, redirectURI: p.redirectURI,
+		redirectExplicito: p.redirectExplicito, resource: p.resource, privada: privada,
+	}
+	s.mu.Unlock()
+	s.log.Info("oauth: acesso autorizado", "conta", contaID, "client_id", p.clientID)
+	if err := s.marcarAutorizado(r.Context(), contaID, p.clientID); err != nil {
+		s.log.Warn("oauth: guardar data da autorização", "conta", contaID, "erro", err)
+	}
+	redirecionar(w, r, p.redirectURI, map[string]string{"code": cod, "state": p.state})
+}
+
+func apagarCookie(w http.ResponseWriter, nome string, mesmoSite http.SameSite) {
+	http.SetCookie(w, &http.Cookie{Name: nome, Value: "", Path: "/login", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: mesmoSite})
+}
+
+// limpar descarta pedidos, logins e códigos vencidos; chame com s.mu travado.
 func (s *Servico) limpar() {
 	agora := time.Now()
 	for k, v := range s.pedidos {
@@ -309,6 +326,11 @@ func (s *Servico) limpar() {
 	for k, v := range s.codigos {
 		if !v.expira.After(agora) {
 			delete(s.codigos, k)
+		}
+	}
+	for k, v := range s.entradas {
+		if !v.expira.After(agora) {
+			delete(s.entradas, k)
 		}
 	}
 }

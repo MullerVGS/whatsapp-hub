@@ -32,6 +32,22 @@ Sem o transcritor, os áudios esperam na fila e o resto funciona. Falhou três v
 | `TRANSCRICAO_TEMP` | Pasta dos áudios em trânsito no hub, esvaziada ao subir. |
 | `WHISPER_THREADS`, `WHISPER_IDIOMA` | No transcritor: threads (3) e idioma falado (`pt`). |
 
+## Chave da conta
+
+Cada conta tem um par de chaves X25519, base para guardar o conteúdo cifrado e abri-lo só na chamada de um agente. **As mensagens ainda não são cifradas**: esta parte só cria a chave e a leva pelo OAuth.
+
+- A pública fica no `hub.db`. A privada só existe no disco trancada: uma cópia em cada token OAuth vigente, que só o token cru abre (o hub guarda apenas o hash dele), e uma selada para a pessoa dona da conta.
+- A pessoa reabre a conta entrando no provedor de login (OIDC), que guarda um par de chaves para ela: entrega a pública a pedido do hub (`person_key_endpoint`, no documento de descoberta) e a privada só no `id_token` (`person_key`), depois do login.
+- Ligado o provedor, o Autorizar da página de consentimento passa por ele. O SSO sozinho não abre a chave. O provedor pode aprovar sem outra tela, porque a pessoa já confirmou no hub.
+- A primeira pessoa vinculada à conta é a dona, pelo ID no provedor: trocar o e-mail não tira o acesso, e outra pessoa não entra.
+- Renovar o token passa a chave ao par novo. O refresh antigo vale até o primeiro uso do novo, no máximo 10 min, para o conector que perdeu a resposta não ter de reconectar.
+- **Transição:** os conectores de antes da chave têm só o hash no hub. A conta deles mantém a privada aberta no `hub.db` (e no backup) até o fim da transição, e cada um ganha a sua na próxima renovação.
+
+| Variável | Uso |
+| --- | --- |
+| `OIDC_ISSUER` | Emissor do provedor, em https. As três vazias deixam as contas sem chave; preenchidas pela metade, o serviço não sobe. |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Cadastro do hub no provedor, com volta em `<PUBLIC_URL>/login/retorno`. |
+
 ## Backup e restauração
 
 O serviço faz backup toda noite (padrão 03:30, horário de São Paulo) de todos os bancos, com ele rodando: `hub.db` (contas e tokens OAuth) e, de cada conta, `sessão.db` (sessão do whatsmeow) e `mensagens.db`. Cada banco é copiado por `VACUUM INTO`, que lê um retrato consistente mesmo com escrita acontecendo, e a cópia passa por `PRAGMA integrity_check`. O dia é montado numa pasta temporária e só aparece com o nome da data quando está completo:
