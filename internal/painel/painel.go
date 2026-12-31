@@ -41,6 +41,8 @@ type Painel struct {
 	// Bancos dá o mensagens.db de cada conta (bloco Mensagens e log de ações
 	// em Agentes); nil mostra vazio.
 	Bancos *mensagens.Bancos
+	// AntesDeParear prepara a conta para receber o histórico; nil = nada a fazer.
+	AntesDeParear func(ctx context.Context, c contas.Conta)
 	// OAuth dá o nome dos conectores no log de ações; nil mostra "Agente".
 	OAuth *oauth.Servico
 	// Stream guarda os tokens de stream (Ajustes e "Com acesso" em
@@ -258,6 +260,9 @@ func (p *Painel) Parear(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {
 		return
+	}
+	if p.AntesDeParear != nil {
+		p.AntesDeParear(r.Context(), c)
 	}
 	_, err := p.Sessoes.Parear(r.Context(), c.ID, r.FormValue("telefone"))
 	v := p.vista(r.Context(), c)

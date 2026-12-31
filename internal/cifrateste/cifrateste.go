@@ -54,18 +54,23 @@ func Cifrar(t testing.TB, store *contas.Store, bancos *mensagens.Bancos) *Chaves
 		c.mu.Lock()
 		c.m[contaID] = par.Privada
 		c.mu.Unlock()
-		db, err := sql.Open("sqlite", "file:"+filepath.Join(store.Dir(), "hub.db")+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			return nil, err
-		}
-		defer db.Close()
-		_, err = db.Exec(`CREATE TABLE IF NOT EXISTS contas_chaves (conta_id TEXT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
-			publica BLOB NOT NULL, privada BLOB, pessoa TEXT NOT NULL UNIQUE, selo BLOB NOT NULL, criada_em INTEGER NOT NULL);
-			INSERT INTO contas_chaves VALUES (?1, ?2, ?3, ?1, x'00', 0)
-			ON CONFLICT(conta_id) DO UPDATE SET publica = excluded.publica, privada = excluded.privada`, contaID, par.Publica, par.Privada)
-		return par.Publica, err
+		return par.Publica, PorChave(store, contaID, par)
 	}
 	return c
+}
+
+// PorChave grava a chave da conta no hub.db, aberta, como na transição.
+func PorChave(store *contas.Store, contaID string, par cofre.Par) error {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(store.Dir(), "hub.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS contas_chaves (conta_id TEXT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
+		publica BLOB NOT NULL, privada BLOB, pessoa TEXT NOT NULL UNIQUE, selo BLOB NOT NULL, criada_em INTEGER NOT NULL);
+		INSERT INTO contas_chaves VALUES (?1, ?2, ?3, ?1, x'00', 0)
+		ON CONFLICT(conta_id) DO UPDATE SET publica = excluded.publica, privada = excluded.privada`, contaID, par.Publica, par.Privada)
+	return err
 }
 
 // Repetir roda de novo todos os testes do pacote com as contas cifradas.

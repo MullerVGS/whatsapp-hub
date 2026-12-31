@@ -27,6 +27,9 @@ type Config struct {
 	// OIDC_CLIENT_SECRET), que guarda a chave de cada uma. Os três vazios =
 	// contas sem chave.
 	OIDCEmissor, OIDCCliente, OIDCSegredo string
+	// CifrarContasNovas faz a conta que parear a partir de agora já nascer
+	// cifrada (CIFRAR_CONTAS_NOVAS=sim).
+	CifrarContasNovas bool
 	// Validade dos tokens (OAUTH_ACCESS_TTL e OAUTH_REFRESH_TTL, em segundos); zero = padrão.
 	DuracaoAcesso  time.Duration
 	DuracaoRefresh time.Duration
@@ -56,15 +59,16 @@ func DoAmbiente() Config {
 		Addr:    padrao(os.Getenv("ADDR"), ":8000"),
 		DataDir: padrao(os.Getenv("DATA_DIR"), "/data"),
 
-		URLPublica:     strings.TrimSpace(os.Getenv("PUBLIC_URL")),
-		Apelidos:       lista(os.Getenv("PUBLIC_URL_APELIDOS")),
-		EmailApelidos:  pares(os.Getenv("EMAIL_APELIDOS")),
-		Callbacks:      lista(os.Getenv("OAUTH_ALLOWED_REDIRECT_URIS")),
-		OIDCEmissor:    strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
-		OIDCCliente:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
-		OIDCSegredo:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
-		DuracaoAcesso:  segundos(os.Getenv("OAUTH_ACCESS_TTL")),
-		DuracaoRefresh: segundos(os.Getenv("OAUTH_REFRESH_TTL")),
+		URLPublica:        strings.TrimSpace(os.Getenv("PUBLIC_URL")),
+		Apelidos:          lista(os.Getenv("PUBLIC_URL_APELIDOS")),
+		EmailApelidos:     pares(os.Getenv("EMAIL_APELIDOS")),
+		Callbacks:         lista(os.Getenv("OAUTH_ALLOWED_REDIRECT_URIS")),
+		OIDCEmissor:       strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
+		OIDCCliente:       strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCSegredo:       strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
+		CifrarContasNovas: strings.EqualFold(strings.TrimSpace(os.Getenv("CIFRAR_CONTAS_NOVAS")), "sim"),
+		DuracaoAcesso:     segundos(os.Getenv("OAUTH_ACCESS_TTL")),
+		DuracaoRefresh:    segundos(os.Getenv("OAUTH_REFRESH_TTL")),
 
 		BackupDir:      padrao(os.Getenv("BACKUP_DIR"), "/backups"),
 		BackupHorario:  padrao(strings.TrimSpace(os.Getenv("BACKUP_HORARIO")), "03:30"),

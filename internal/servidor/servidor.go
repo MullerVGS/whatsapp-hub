@@ -2,6 +2,7 @@
 package servidor
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -58,6 +59,9 @@ type Opcoes struct {
 	// Transcricao é a fila dos áudios; nil deixa a transcrição de fora. Quem
 	// a cria liga a ingestão nela e chama Rodar.
 	Transcricao *transcricao.Servico
+	// AntesDeParear roda antes de cada pareamento pelo painel (conta nova que
+	// nasce cifrada).
+	AntesDeParear func(ctx context.Context, c contas.Conta)
 }
 
 // Novo devolve o handler com todas as rotas.
@@ -94,7 +98,7 @@ func Novo(o Opcoes) http.Handler {
 		}
 	}
 	p := &painel.Painel{Contas: o.Contas, Sessoes: o.Gerente, Bancos: o.Mensagens, OAuth: o.OAuth, Stream: o.Stream,
-		Eventos: o.Eventos, Arquivos: o.Arquivos, Transcreve: o.Transcricao != nil, Log: o.Log}
+		Eventos: o.Eventos, Arquivos: o.Arquivos, Transcreve: o.Transcricao != nil, Log: o.Log, AntesDeParear: o.AntesDeParear}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saude", func(w http.ResponseWriter, r *http.Request) {

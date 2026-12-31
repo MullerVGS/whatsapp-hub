@@ -14,6 +14,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
 )
 
 // Chamada é o que a tool recebe além dos argumentos.
@@ -109,11 +110,21 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 	if !ok {
 		return nil, errSemConta
 	}
-	b, err := s.o.Mensagens.Da(a.Conta.ID)
-	if err != nil {
+	entrou := false
+	err = s.o.Mensagens.Usar(a.Conta.ID, func(b *mensagens.Banco) (err error) {
+		entrou = true
+		res, err = s.rodarCom(ctx, req, nome, a, b, inicio, f)
+		return err
+	})
+	if err != nil && !entrou {
 		s.o.Log.Error("mcp: abrir mensagens.db", "conta", a.Conta.ID, "erro", err)
 		return nil, errors.New("erro interno ao abrir as conversas da conta")
 	}
+	return res, err
+}
+
+func (s *Servico) rodarCom(ctx context.Context, req *sdk.CallToolRequest, nome string, a oauth.Acesso, b *mensagens.Banco, inicio time.Time,
+	f func(*Chamada) (*sdk.CallToolResult, error)) (res *sdk.CallToolResult, err error) {
 	// A chave que veio no token vive só nesta chamada.
 	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b.ComChave(a.Privada), Base: baseDe(req)}
 	defer func() {

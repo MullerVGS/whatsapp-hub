@@ -72,9 +72,18 @@ Uma conta é cifrada quando o `mensagens.db` dela tem a tabela `cofre` preenchid
 - O hub grava e não relê. Código que grava e lê de volta para montar outra coisa quebra em conta cifrada: passe o conteúdo adiante (`registro.MensagemAoVivo`, `TranscricaoPronta`).
 - Coluna nova com conteúdo de mensagem vai para uma caixa (`internal/mensagens/cifra.go`), com rótulo próprio.
 - Abra as caixas depois de fechar as linhas da consulta e pela conexão de quem chama (`b.q`). Pedir outra conexão com linhas abertas trava com quatro chamadas ao mesmo tempo.
-- A busca fica em blocos (`blocos.go`) e tem de responder igual ao FTS5. `TestCifradoRespondeIgualAoAberto` compara os dois com sementes aleatórias.
+- A busca fica em blocos (`blocos.go`) e tem de responder igual ao FTS5. `TestCifradoRespondeIgualAoAberto` compara os dois com sementes aleatórias. A exceção é a palavra colada num emoji novo ("🤣boleto"), que só os blocos acham.
 - As suítes de `mcp`, `servidor` e `ingestao` rodam duas vezes, a segunda com tudo cifrado (`internal/cifrateste`). Só a rodada cifrada: `TESTE_CONTAS_CIFRADAS=1 go test ./internal/mcp`.
 - O evento inteiro só existe na memória (`registro/memoria.go`): 1 h ou 500 por conta. O `/stream` pula o que não tem inteiro.
+
+## Conversão do histórico
+
+`internal/conversao` passa uma conta de aberta a cifrada, ou de volta, com o serviço no ar; o subcomando `cifrar` pede por arquivos em `DATA_DIR/pedidos`. O README diz como usar.
+
+- Tabela nova no `mensagens.db` é copiada sozinha (`copiarOutras`). Se ela guarda conteúdo de mensagem, trate-a à parte, como `messages`: a cópia genérica a levaria aberta.
+- Quem grava ou lê o banco em mais de um passo usa `Bancos.Usar`, para um `Trocar` não o fechar no meio. `Usar` não aninha; dentro dele, `Da` vale.
+- A ordem dos renames e as marcas `saindo`/`entrando` existem para `Recuperar` saber, depois de uma queda, se volta ou termina.
+- `ENSAIO_CONTA=<cópia da pasta da conta, sem sessão.db> go test ./internal/mcp -run TestEnsaio -v` converte, desfaz e compara centenas de respostas dos agentes. Só imprime contagens e tempos. Diferença em busca pode ser só a do emoji colado ou UTF-8 inválido: confira antes de aceitar.
 
 ## Backup
 

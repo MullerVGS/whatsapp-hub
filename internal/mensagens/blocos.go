@@ -6,7 +6,9 @@ package mensagens
 // cada mensagem está; 0 = em nenhum, ainda se lê a linha. Mensagem nova ou
 // editada começa fora, e a que foi apagada ou editada deixa o bloco antigo sujo.
 // Compactar, que precisa da chave, põe as de fora em blocos e refaz os sujos.
-// O resultado tem de ser o mesmo do FTS5 com unicode61 e remove_diacritics 2.
+// O resultado tem de ser o mesmo do FTS5 com unicode61 e remove_diacritics 2, com
+// uma exceção: a tabela Unicode do FTS5 é antiga e toma emoji novo por letra, e
+// lá uma palavra colada nele não é achada. Aqui é.
 
 import (
 	"cmp"

@@ -129,11 +129,11 @@ func (i *Ingestor) Tratar(contaID string, ag sessoes.Agenda, evt any) {
 		i.reconciliarEmSegundoPlano(contaID)
 		return
 	case *events.Message:
-		err = i.comBanco(contaID, func(b *mensagens.Banco) error { return i.aoVivo(ctx, contaID, b, ag, v) })
+		err = i.bancos.Usar(contaID, func(b *mensagens.Banco) error { return i.aoVivo(ctx, contaID, b, ag, v) })
 	case *events.HistorySync:
-		err = i.comBanco(contaID, func(b *mensagens.Banco) error { return i.historico(ctx, contaID, b, ag, v) })
+		err = i.bancos.Usar(contaID, func(b *mensagens.Banco) error { return i.historico(ctx, contaID, b, ag, v) })
 	case *events.Archive:
-		err = i.comBanco(contaID, func(b *mensagens.Banco) error {
+		err = i.bancos.Usar(contaID, func(b *mensagens.Banco) error {
 			return b.DefinirArquivada(ctx, telefone(ctx, ag, v.JID).String(), v.Action.GetArchived())
 		})
 	default:
@@ -142,14 +142,6 @@ func (i *Ingestor) Tratar(contaID string, ag sessoes.Agenda, evt any) {
 	if err != nil {
 		i.log.Warn("ingestão", "conta", contaID, "evento", fmt.Sprintf("%T", evt), "erro", err)
 	}
-}
-
-func (i *Ingestor) comBanco(contaID string, f func(*mensagens.Banco) error) error {
-	b, err := i.bancos.Da(contaID)
-	if err != nil {
-		return err
-	}
-	return f(b)
 }
 
 func (i *Ingestor) reconciliarEmSegundoPlano(contaID string) {
@@ -219,13 +211,12 @@ func (i *Ingestor) Reconciliar(ctx context.Context, contaID string) error {
 		}
 	}
 
-	b, err := i.bancos.Da(contaID)
-	if err != nil {
-		return err
-	}
 	inicio := time.Now()
-	res, err := b.Reconciliar(ctx, mapa, nomes)
-	if err != nil {
+	var res mensagens.ResultadoReconciliacao
+	if err := i.bancos.Usar(contaID, func(b *mensagens.Banco) (err error) {
+		res, err = b.Reconciliar(ctx, mapa, nomes)
+		return err
+	}); err != nil {
 		return err
 	}
 	if res.ChatsMovidos+res.Remetentes+res.Renomeados > 0 {

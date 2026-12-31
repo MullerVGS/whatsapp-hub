@@ -67,6 +67,13 @@ func (s *Servico) Abrir(ctx context.Context, conta string, f Fonte) (*Arquivo, e
 		a.temporario, sugerido, tipoURL = true, b.nome, b.tipo
 	default:
 		abs, rel, _, err := s.NoStore(conta, f.Caminho)
+		if errors.Is(err, errNaoExiste) && f.Chave.Publica != nil {
+			for _, atual := range comoCifrado(f.Caminho) {
+				if abs, rel, _, err = s.NoStore(conta, atual); err == nil {
+					break
+				}
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

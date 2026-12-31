@@ -162,12 +162,19 @@ type Bancos struct {
 
 	mu      sync.Mutex
 	abertos map[string]*Banco
+	// Um Trocar passa por duas fases: em saindo, só quem chama Usar espera, para
+	// os que já estão usando terminarem; em trocando, Da também espera.
+	saindo, trocando map[string]chan struct{}
+	// usando conta os Usar em curso; livre avisa quando chega a zero.
+	usando  map[string]int
+	livre   map[string]chan struct{}
 	fechado bool
 }
 
 // NovosBancos usa pasta para achar a pasta de cada conta (contas.Store.Pasta).
 func NovosBancos(pasta func(contaID string) string) *Bancos {
-	return &Bancos{pasta: pasta, abertos: map[string]*Banco{}}
+	return &Bancos{pasta: pasta, abertos: map[string]*Banco{}, saindo: map[string]chan struct{}{},
+		trocando: map[string]chan struct{}{}, usando: map[string]int{}, livre: map[string]chan struct{}{}}
 }
 
 // Da devolve o banco da conta, abrindo na primeira vez.
@@ -176,6 +183,7 @@ func (bs *Bancos) Da(contaID string) (*Banco, error) {
 		return nil, fmt.Errorf("conta inválida: %q", contaID)
 	}
 	bs.mu.Lock()
+	bs.esperar(bs.trocando, contaID)
 	defer bs.mu.Unlock()
 	if bs.fechado {
 		return nil, errors.New("bancos fechados")
@@ -221,13 +229,84 @@ func (bs *Bancos) FecharConta(contaID string) error {
 	return b.Fechar()
 }
 
-// Trocar fecha o banco da conta e roda f sem que ninguém o reabra no meio, para
-// trocar o arquivo por outro.
-func (bs *Bancos) Trocar(contaID string, f func() error) error {
+// esperar segura quem chama até a conta sair de fase. Com mu travado.
+func (bs *Bancos) esperar(fase map[string]chan struct{}, contaID string) {
+	for fase[contaID] != nil {
+		c := fase[contaID]
+		bs.mu.Unlock()
+		<-c
+		bs.mu.Lock()
+	}
+}
+
+// Usar roda f com o banco da conta e a garantia de que um Trocar não o fecha no
+// meio. É para quem grava ou lê em mais de um passo. Não aninha; dentro de f,
+// Da continua valendo.
+func (bs *Bancos) Usar(contaID string, f func(*Banco) error) error {
 	bs.mu.Lock()
-	defer bs.mu.Unlock()
-	if b, ok := bs.abertos[contaID]; ok {
-		delete(bs.abertos, contaID)
+	bs.esperar(bs.saindo, contaID)
+	bs.usando[contaID]++
+	bs.mu.Unlock()
+	defer func() {
+		bs.mu.Lock()
+		defer bs.mu.Unlock()
+		if bs.usando[contaID]--; bs.usando[contaID] > 0 {
+			return
+		}
+		delete(bs.usando, contaID)
+		if c := bs.livre[contaID]; c != nil {
+			close(c)
+			delete(bs.livre, contaID)
+		}
+	}()
+	b, err := bs.Da(contaID)
+	if err != nil {
+		return err
+	}
+	return f(b)
+}
+
+// esperaUso é quanto Trocar espera quem está usando o banco.
+const esperaUso = time.Minute
+
+// Trocar espera quem está usando o banco da conta, fecha-o e roda f sem que
+// ninguém o reabra no meio, para trocar o arquivo por outro. Só quem pede o
+// banco desta conta espera.
+func (bs *Bancos) Trocar(contaID string, f func() error) error {
+	c := make(chan struct{})
+	bs.mu.Lock()
+	if bs.saindo[contaID] != nil {
+		bs.mu.Unlock()
+		return errors.New("o banco da conta já está sendo trocado")
+	}
+	bs.saindo[contaID] = c
+	var livre chan struct{}
+	if bs.usando[contaID] > 0 {
+		livre = make(chan struct{})
+		bs.livre[contaID] = livre
+	}
+	bs.mu.Unlock()
+	defer func() {
+		bs.mu.Lock()
+		delete(bs.saindo, contaID)
+		delete(bs.trocando, contaID)
+		delete(bs.livre, contaID)
+		bs.mu.Unlock()
+		close(c)
+	}()
+	if livre != nil {
+		select {
+		case <-livre:
+		case <-time.After(esperaUso):
+			return errors.New("a conta está em uso há mais de um minuto: tente de novo")
+		}
+	}
+	bs.mu.Lock()
+	bs.trocando[contaID] = c
+	b := bs.abertos[contaID]
+	delete(bs.abertos, contaID)
+	bs.mu.Unlock()
+	if b != nil {
 		if err := b.Fechar(); err != nil {
 			return err
 		}

@@ -532,10 +532,8 @@ func (g *Gerente) Trocar(contaID string, f func() error) error {
 		}
 		g.mu.Unlock()
 	}
-	if err := f(); err != nil {
-		return err
-	}
-	return g.subir(contaID)
+	// Se f falha, a conta volta como estava.
+	return errors.Join(f(), g.subir(contaID))
 }
 
 // subir abre a sessão da conta, se ela tem uma no disco, e a conecta se está

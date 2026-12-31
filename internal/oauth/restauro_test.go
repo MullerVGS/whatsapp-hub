@@ -16,6 +16,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/backup"
 	"github.com/MullerVGS/whatsapp-hub/internal/cofre"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/conversao"
 	"github.com/MullerVGS/whatsapp-hub/internal/identidade/provedorteste"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -293,5 +294,50 @@ func TestRestaurarUmaContaGuardaOQueHavia(t *testing.T) {
 	}
 	if l, _ := filepath.Glob(filepath.Join(i.contas.Pasta(c.ID), "antes-da-restauracao-*", mensagens.Arquivo)); len(l) == 0 {
 		t.Fatal("o que havia não foi guardado")
+	}
+}
+
+// Conta que pareia com CIFRAR_CONTAS_NOVAS já recebe o histórico cifrado; a que
+// já tinha conversas não muda.
+func TestContaNovaNasceCifrada(t *testing.T) {
+	p := provedorteste.Subir(t, map[string]string{"1": ana})
+	i := instalar(t, t.TempDir(), p)
+	conv := &conversao.Servico{Contas: i.contas, Bancos: i.bancos, Gerente: i.gerente, OAuth: i.auth, Log: slog.New(slog.DiscardHandler)}
+	i.bancos.ChaveNova = func(id string) ([]byte, error) { pub, _, err := i.auth.ChaveDaConta(t.Context(), id); return pub, err }
+	i.srv.Config.Handler = servidor.Novo(servidor.Opcoes{Contas: i.contas, Gerente: i.gerente, Mensagens: i.bancos,
+		Log: slog.New(slog.DiscardHandler), OAuth: i.auth, AntesDeParear: conv.NascerCifrada})
+	parear := func(email string) *mensagens.Banco {
+		t.Helper()
+		req, _ := http.NewRequest("POST", i.srv.URL+"/parear", strings.NewReader("telefone=5527900000000"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Remote-Email", email)
+		resp, err := i.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			t.Fatalf("/parear = %d", resp.StatusCode)
+		}
+		b, err := i.bancos.Da(i.conta(t, email).ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// O painel abre o banco antes de a conta ter chave.
+	if b, err := i.bancos.Da(i.conta(t, ana).ID); err != nil || b.Cifrado() {
+		t.Fatal("a conta nova já estava cifrada", err)
+	}
+	if b := parear(ana); !b.Cifrado() {
+		t.Error("a conta nova pareou aberta")
+	}
+	i.povoarConta(t, bruno, "texto", nil, false)
+	if b := parear(bruno); b.Cifrado() {
+		t.Error("a conta com conversas mudou sozinha")
+	}
+	// Quem o provedor não conhece pareia do mesmo jeito.
+	if b := parear("semchave@exemplo.com"); b.Cifrado() {
+		t.Error("cifrou sem chave")
 	}
 }

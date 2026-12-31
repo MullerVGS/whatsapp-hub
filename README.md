@@ -47,10 +47,11 @@ Cada conta tem um par de chaves X25519, com que o conteúdo é guardado cifrado 
 | --- | --- |
 | `OIDC_ISSUER` | Emissor do provedor, em https. As três vazias deixam as contas sem chave; preenchidas pela metade, o serviço não sobe. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Cadastro do hub no provedor, com volta em `<PUBLIC_URL>/login/retorno`. |
+| `CIFRAR_CONTAS_NOVAS` | `sim` faz a conta que pareia pela primeira vez já nascer cifrada. |
 
 ## Conteúdo cifrado
 
-Numa conta cifrada, o hub grava com a chave pública e não consegue reler. O conteúdo só abre enquanto um agente autorizado chama uma ferramenta, com a chave que vem no token dele. As respostas são as mesmas de uma conta aberta.
+Numa conta cifrada, o hub grava com a chave pública e não consegue reler. O conteúdo só abre enquanto um agente autorizado chama uma ferramenta, com a chave que vem no token dele. As respostas são as mesmas de uma conta aberta, e a busca acha também a palavra colada num emoji.
 
 | Trancado | Aberto |
 | --- | --- |
@@ -61,7 +62,24 @@ Numa conta cifrada, o hub grava com a chave pública e não consegue reler. O co
 - **Não protege** de quem controla o servidor enquanto ele roda: a mensagem passa aberta pela memória ao chegar e durante a chamada, e a `sessão.db` permite receber as próximas.
 - O painel não mostra conversas: abre só com o login, que não é a chave.
 - Depois de um reinício, um áudio que esperava transcrição só volta quando um agente pede (`get_media`), e quem reconecta ao `/stream` perde os eventos do intervalo.
-- **Uma conta que já tem mensagens continua aberta**: ainda não há conversão do histórico, e nenhuma conta nova nasce cifrada em produção.
+- Uma conta que já tem mensagens continua aberta até alguém a converter. Com `CIFRAR_CONTAS_NOVAS=sim`, a que pareia pela primeira vez já nasce cifrada, se o dono existe no provedor de login.
+
+### Converter uma conta que já existe
+
+Com o serviço no ar:
+
+```
+docker compose exec hub whatsapp-hub cifrar                          # como está cada conta
+docker compose exec hub whatsapp-hub cifrar --conta <id>             # cifra o histórico
+docker compose exec hub whatsapp-hub cifrar --conta <id> --desfazer  # volta a aberta, com o que chegou depois
+docker compose exec hub whatsapp-hub cifrar --conta <id> --encerrar  # sem volta
+```
+
+- As mensagens são copiadas com a conta no ar. No fim ela sai por alguns segundos: o hub aplica o que mudou, compara os dois bancos mensagem a mensagem, converte `midia/` e `uploads/` e troca. Se algo não bate, a conta segue como estava. Uma queda no meio da troca é resolvida na partida seguinte.
+- O que havia fica em `contas/<id>/aberto-<data>/`, **legível**, até o `--encerrar`. É preciso espaço em disco para outra cópia da conta.
+- Até o `--encerrar` a chave aberta da transição continua no `hub.db`: a conta só fica de fato fechada depois dele. Ele apaga essa chave e as cópias ao lado, e corta os conectores que ainda não têm a chave (o comando sem `--conta` diz quantos são e quando foram usados), que precisam reconectar.
+- As cópias do dia em `/backups` feitas antes da conversão continuam abertas até vencerem.
+- Não rode na hora do backup.
 
 ## Backup e restauração
 

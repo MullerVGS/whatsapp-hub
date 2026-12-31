@@ -153,6 +153,30 @@ func (s *Servico) criarChave(ctx context.Context, contaID, pessoa string, pessoa
 	return nil
 }
 
+// ChaveDaConta devolve a pública da conta e, enquanto a transição dela não
+// acaba, a privada. Nil, nil se a conta ainda não tem chave.
+func (s *Servico) ChaveDaConta(ctx context.Context, contaID string) (publica, privada []byte, err error) {
+	k, err := s.chave(ctx, contaID)
+	if err != nil || k == nil {
+		return nil, nil, err
+	}
+	return k.publica, k.privada, nil
+}
+
+// SemChave conta os conectores vigentes que ainda não têm a chave da conta: os
+// que EncerrarTransicao cortaria. usado é o último uso do mais recente deles.
+func (s *Servico) SemChave(ctx context.Context, contaID string) (n int, usado time.Time, err error) {
+	var em sql.NullInt64
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(a.usado_em) FROM (
+			SELECT client_id FROM oauth_tokens WHERE conta_id = ? AND expira_em > ? GROUP BY client_id HAVING SUM(caixa IS NOT NULL) = 0
+		) t LEFT JOIN oauth_autorizacoes a ON a.conta_id = ? AND a.client_id = t.client_id`,
+		contaID, time.Now().Unix(), contaID).Scan(&n, &em)
+	if em.Valid {
+		usado = time.Unix(em.Int64, 0)
+	}
+	return n, usado, err
+}
+
 // GarantirChaves cria a chave de todas as contas que ainda não têm.
 func (s *Servico) GarantirChaves(ctx context.Context) {
 	if s.identidade == nil {

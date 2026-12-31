@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
 	"github.com/MullerVGS/whatsapp-hub/internal/config"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/conversao"
 	"github.com/MullerVGS/whatsapp-hub/internal/identidade"
 	"github.com/MullerVGS/whatsapp-hub/internal/importar"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
@@ -36,12 +38,14 @@ import (
 // revisao é o commit da imagem, gravado no build.
 var revisao = "desconhecida"
 
-const uso = `uso: whatsapp-hub [serve|backup|restaurar|channel|importar|transcritor]
+const uso = `uso: whatsapp-hub [serve|backup|restaurar|cifrar|channel|importar|transcritor]
 
   serve     roda o serviço (padrão), com o backup noturno agendado
   backup    faz o backup agora (DATA_DIR, BACKUP_DIR; ver README)
   restaurar deixa pacotes do backup à espera do dono, com o serviço
             parado (whatsapp-hub restaurar PASTA [--conta ID])
+  cifrar    com o serviço no ar, mostra as contas ou converte o histórico
+            de uma (whatsapp-hub cifrar -h)
   channel   channel do Claude Code: MCP stdio que traz os eventos do hub
             para a sessão (HUB_URL, HUB_STREAM_TOKEN; ver README)
   importar  traz uma instância do fork para a conta de um e-mail, com o
@@ -63,6 +67,8 @@ func main() {
 		os.Exit(rodarBackup())
 	case "restaurar":
 		os.Exit(rodarRestaurar(os.Args[2:]))
+	case "cifrar":
+		os.Exit(rodarCifrar(os.Args[2:]))
 	case "channel":
 		os.Exit(rodarChannel())
 	case "importar":
@@ -138,6 +144,9 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if err := conversao.Recuperar(ctx, store, log); err != nil {
+		return err
+	}
 	bancos := mensagens.NovosBancos(store.Pasta)
 	defer bancos.Fechar()
 	eventosLog := registro.Novo(bancos, registro.Opcoes{Log: log})
@@ -173,8 +182,18 @@ func serve() error {
 	if n := espera.Contas(); n > 0 {
 		log.Warn("contas à espera do dono para restaurar", "contas", n)
 	}
+	var antesDeParear func(context.Context, contas.Conta)
 	if auth != nil {
 		auth.Restauro = espera
+		conv := &conversao.Servico{Contas: store, Bancos: bancos, Gerente: gerente, OAuth: auth, Log: log}
+		go conv.Atender(ctx)
+		if cfg.CifrarContasNovas {
+			antesDeParear = conv.NascerCifrada
+			bancos.ChaveNova = func(contaID string) ([]byte, error) {
+				publica, _, err := auth.ChaveDaConta(ctx, contaID)
+				return publica, err
+			}
+		}
 	}
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
@@ -205,7 +224,7 @@ func serve() error {
 		Addr: cfg.Addr,
 		Handler: servidor.Novo(servidor.Opcoes{
 			Contas: store, Gerente: gerente, Log: log, OAuth: auth, Mensagens: bancos, Eventos: eventosLog, Stream: tokensStream, Versao: revisao, Metricas: met,
-			Arquivos: arqs, Transcricao: transc,
+			Arquivos: arqs, Transcricao: transc, AntesDeParear: antesDeParear,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -293,6 +312,51 @@ func rodarRestaurar(args []string) int {
 		return 1
 	}
 	fmt.Printf("%d conta(s) à espera. Suba o serviço: cada uma volta quando o dono entrar ou o agente dele chamar.\n", n)
+	return 0
+}
+
+// rodarCifrar pede ao serviço no ar a conversão de uma conta.
+func rodarCifrar(args []string) int {
+	fs := flag.NewFlagSet("cifrar", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprint(os.Stderr, `uso: whatsapp-hub cifrar [--conta ID [--desfazer | --encerrar]]
+
+Sem --conta, mostra as contas. Com ela, cifra o histórico: a conta fica fora do
+ar só no fim, e o que havia fica ao lado.
+
+`)
+		fs.PrintDefaults()
+	}
+	conta := fs.String("conta", "", "ID da conta")
+	desfazer := fs.Bool("desfazer", false, "volta a conta a aberta, sem perder o que chegou depois")
+	encerrar := fs.Bool("encerrar", false, "apaga a chave aberta e as cópias ao lado; não tem volta")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	p := conversao.Pedido{Acao: "estado", Conta: *conta}
+	switch {
+	case fs.NArg() > 0 || *desfazer && *encerrar || *conta == "" && (*desfazer || *encerrar):
+		fs.Usage()
+		return 2
+	case *desfazer:
+		p.Acao = "desfazer"
+	case *encerrar:
+		p.Acao = "encerrar"
+	case *conta != "":
+		p.Acao = "cifrar"
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s, err := conversao.Pedir(ctx, config.DoAmbiente().DataDir, p)
+	fmt.Println(strings.TrimRight(s, "\n"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp-hub cifrar:", err)
+		return 1
+	}
 	return 0
 }
 
