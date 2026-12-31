@@ -10,6 +10,9 @@
 // O token (256 bits, só em memória, 30 min) é a credencial: a borda deixa
 // /arquivos/* passar sem SSO, e estas rotas nunca leem Remote-Email. O log
 // leva só uma marca do token (hash curto), nunca o token.
+//
+// Em conta cifrada os arquivos ficam cifrados e sem o nome no disco
+// (guardado.go). O link leva na memória a chave de um arquivo só.
 package arquivos
 
 import (
@@ -18,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -28,6 +32,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/cofre"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
+	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
 // Limites padrão (os mesmos do fork).
@@ -273,42 +281,74 @@ func (s *Servico) limparUploads(conta string) {
 }
 
 // Midia devolve o arquivo da mídia de uma mensagem, baixando com baixar na
-// primeira vez: midia/<chat>/<id>_<nome>. O download vai para um temporário
-// na mesma pasta e só vira o arquivo final quando termina.
-func (s *Servico) Midia(conta, chat, id, nome string, baixar func(*os.File) error) (abs, rel string, err error) {
+// primeira vez: midia/<chat>/<id>_<nome>, ou midia/<chat>/<id> em conta
+// cifrada. O download vai para um temporário na mesma pasta e só vira o arquivo
+// final quando termina.
+func (s *Servico) Midia(conta string, k mensagens.Chave, chat, id, nome string, baixar func(sessoes.Destino) error) (Guardado, error) {
 	raiz, err := s.raiz(conta)
 	if err != nil {
-		return "", "", err
+		return Guardado{}, err
 	}
 	pasta := filepath.Join(raiz, PastaMidia, nomeDePasta(chat))
-	abs = filepath.Join(pasta, nomeDePasta(id)+"_"+nome)
-	rel = filepath.ToSlash(filepath.Join(PastaMidia, nomeDePasta(chat), filepath.Base(abs)))
+	abs := filepath.Join(pasta, nomeDePasta(id)+"_"+nome)
+	if k.Publica != nil {
+		abs = filepath.Join(pasta, nomeDePasta(id))
+	}
+	rel := filepath.ToSlash(filepath.Join(PastaMidia, nomeDePasta(chat), filepath.Base(abs)))
 	if info, err := os.Lstat(abs); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		return abs, rel, nil
+		return guardado(abs, rel, k)
 	}
 	if err := os.MkdirAll(pasta, 0o700); err != nil {
-		return "", "", err
+		return Guardado{}, err
 	}
 	tmp, err := os.CreateTemp(pasta, ".baixando-*")
 	if err != nil {
-		return "", "", err
+		return Guardado{}, err
 	}
 	defer os.Remove(tmp.Name())
-	err = baixar(tmp)
+	if k.Publica == nil {
+		err = baixar(tmp)
+	} else {
+		err = baixarCifrado(tmp, pasta, k, nome, baixar)
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return "", "", err
+		return Guardado{}, err
 	}
 	if err := os.Rename(tmp.Name(), abs); err != nil {
-		return "", "", err
+		return Guardado{}, err
 	}
-	return abs, rel, nil
+	return guardado(abs, rel, k)
 }
 
-// AbrirMidia abre a mídia que Midia já guardou; os.ErrNotExist se ela não
-// foi baixada.
+// baixarCifrado baixa para um rascunho e passa dele para o arquivo cifrado: a
+// mídia em claro não chega ao disco.
+func baixarCifrado(tmp io.Writer, pasta string, k mensagens.Chave, nome string, baixar func(sessoes.Destino) error) error {
+	r, err := cofre.NovoRascunho(pasta)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if err := baixar(r); err != nil {
+		return err
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	e, err := cofre.NovoEscritorArquivo(tmp, k.Publica, k.Conta, nome)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(e, r); err != nil {
+		return err
+	}
+	return e.Close()
+}
+
+// AbrirMidia abre a mídia que Midia já guardou em conta aberta; os.ErrNotExist
+// se ela não foi baixada.
 func (s *Servico) AbrirMidia(conta, chat, id, nome string) (*os.File, error) {
 	raiz, err := s.raiz(conta)
 	if err != nil {

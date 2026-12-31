@@ -23,6 +23,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -69,6 +70,7 @@ func subirCompleto(t *testing.T) *completo {
 	g.BackoffMin, g.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
 	bancos := mensagens.NovosBancos(store.Pasta)
+	chaves := cifrateste.Cifrar(t, store, bancos)
 	log := registro.Novo(bancos, registro.Opcoes{})
 	ing := ingestao.Novo(bancos, nil)
 	ing.Registro = log
@@ -88,7 +90,7 @@ func subirCompleto(t *testing.T) *completo {
 				Contas: store, Gerente: g, Mensagens: bancos, Eventos: log, Stream: tokens, OAuth: auth, Versao: "teste",
 				Transcricao: transc,
 			})),
-			dataDir: dir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing,
+			dataDir: dir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing, chaves: chaves,
 		},
 		auth: auth, log: log, tokens: tokens,
 		semRed: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
@@ -308,12 +310,13 @@ func TestInicioMostraEstadoEAtividadeDosDadosMontados(t *testing.T) {
 		"(hoje): 4</span>", `data-copiar="`+principal+`/mcp"`,
 	)
 	naoDeve(t, pagina, "5527900001856", "Limite de contato novo", "Ban temporário")
-	// Mais ativas hoje: Tarefas (3) antes de Bruno (1), com link para a conversa.
-	i, j := strings.Index(pagina, `href="`+conversaURL(jTarefas)+`"`), strings.Index(pagina, `href="`+conversaURL(jBruno)+`"`)
+	// Mais ativas hoje: Tarefas (3) antes de Bruno (1).
+	_, ativas, _ := strings.Cut(pagina, "Mais ativas hoje")
+	i, j := strings.Index(ativas, "Tarefas"), strings.Index(ativas, "Bruno")
 	if i < 0 || j < 0 || i > j {
 		t.Fatalf("Mais ativas hoje fora de ordem (Tarefas %d, Bruno %d):\n%s", i, j, pagina)
 	}
-	if strings.Contains(pagina, `href="`+conversaURL(jOutro)+`"`) {
+	if strings.Contains(ativas, "Outro grupo") {
 		t.Fatal("conversa sem mensagem hoje entrou em Mais ativas hoje")
 	}
 
@@ -594,8 +597,7 @@ func TestApagarContaRemoveTudoEFazLogout(t *testing.T) {
 	if nova := c.contaID(t, "a@x.com"); nova == conta {
 		t.Fatal("o próximo acesso reaproveitou o ID da conta apagada")
 	}
-	_, msgs := c.req(t, "GET", "/mensagens", "a@x.com", nil, nil)
-	naoDeve(t, msgs, "Tarefas")
+	naoDeve(t, inicio, "Tarefas")
 	_, ag := c.req(t, "GET", "/agentes", "a@x.com", nil, nil)
 	deve(t, ag, "Nenhum agente conectado ainda", "Nenhuma ação registrada")
 

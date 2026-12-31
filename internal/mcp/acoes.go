@@ -174,7 +174,7 @@ func (s *Servico) sendMessage(ctx context.Context, c *Chamada, in argsSendMessag
 		s.o.Log.Error("mcp: gravar envio", "conta", c.Conta.ID, "erro", errGravar)
 		chat = para.String()
 	} else {
-		s.o.Eventos.MensagemAoVivo(ctx, c.Conta.ID, mensagens.Mensagem{ChatJID: chat, ID: enviada.ID})
+		s.o.Eventos.MensagemAoVivo(ctx, c.Conta.ID, mensagens.Mensagem{ChatJID: chat, ID: enviada.ID, Texto: in.Message})
 	}
 	c.Chat = chat
 	txt := fmt.Sprintf("Mensagem enviada · message_id=%s · chat_jid=%s", enviada.ID, chat)

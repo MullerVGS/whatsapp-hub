@@ -26,10 +26,6 @@
   --perigo-forte: #EF4444;
   --perigo-fundo: rgba(248, 113, 113, .05);
   --escrita: #FCD34D;
-  --bolha-eu: #16241F;
-  --bolha-agente: #14202E;
-  --bolha-eu-borda: #1F3A30;
-  --bolha-agente-borda: #22344A;
 
   /* Cores que o protótipo usava soltas. */
   --acento-borda: rgba(110, 231, 183, .4);
@@ -68,7 +64,6 @@
   --alvo-min: 44px; --barra-altura: 76px; --largura-max: 560px;
   --campo-altura: 48px;
   --pilula-altura: 36px;
-  --avatar-chat: 40px;
   --escolha-altura: 320px;
   --grafico-altura: 52px;
 }

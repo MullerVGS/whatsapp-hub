@@ -143,7 +143,6 @@ type barraDia struct {
 
 type maisAtiva struct {
 	Nome  string
-	Href  string
 	Total int
 }
 
@@ -203,7 +202,7 @@ func (p *Painel) atividade(ctx context.Context, contaID string) vistaAtividade {
 		if nome == "" {
 			nome = mensagens.NumeroLegivel(a.Chat.JID)
 		}
-		v.MaisAtivas = append(v.MaisAtivas, maisAtiva{Nome: nome, Href: hrefConversa(a.Chat.JID), Total: a.Total})
+		v.MaisAtivas = append(v.MaisAtivas, maisAtiva{Nome: nome, Total: a.Total})
 	}
 	return v
 }

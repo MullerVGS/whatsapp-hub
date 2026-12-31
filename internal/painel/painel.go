@@ -61,8 +61,6 @@ type Painel struct {
 func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.Handle("GET /estaticos/", estaticos.Handler())
 	mux.HandleFunc("GET /{$}", p.Inicio)
-	mux.HandleFunc("GET /mensagens", p.Mensagens)
-	mux.HandleFunc("GET /mensagens/conversa", p.Conversa)
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)

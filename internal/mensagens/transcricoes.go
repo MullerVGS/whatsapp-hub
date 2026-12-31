@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS preferencias (
 var colunasNovas = [][2]string{
 	{"voice", "INTEGER NOT NULL DEFAULT 0"},
 	{"seconds", "INTEGER NOT NULL DEFAULT 0"},
+	{"caixa_texto", "BLOB"},
+	{"caixa_midia", "BLOB"},
+	{"buscavel", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func migrar(db *sql.DB) error {
@@ -65,7 +68,19 @@ func migrar(db *sql.DB) error {
 			}
 		}
 	}
-	_, err := db.Exec(schemaTranscricoes)
+	if _, err := db.Exec(schemaTranscricoes); err != nil {
+		return err
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('transcricoes') WHERE name = 'caixa'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := db.Exec(`ALTER TABLE transcricoes ADD COLUMN caixa BLOB`); err != nil {
+			return err
+		}
+	}
+	_, err := db.Exec(schemaCifra)
 	return err
 }
 
@@ -143,7 +158,22 @@ func (b *Banco) ProximaTranscricao(ctx context.Context, agora time.Time) (ItemTr
 // a mensagem foi apagada enquanto isso.
 func (b *Banco) ConcluirTranscricao(ctx context.Context, pk int64, texto, modelo string, segundos int) error {
 	return b.EmTransacao(ctx, func(tx *Banco) error {
-		r, err := tx.q.ExecContext(ctx, `UPDATE transcricoes SET estado = 'pronta', texto = ?, modelo = ? WHERE message_pk = ?`, texto, modelo, pk)
+		var caixa []byte
+		if b.Cifrado() {
+			var id string
+			err := tx.q.QueryRowContext(ctx, `SELECT id FROM messages WHERE pk = ?`, pk).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNaoEncontrado
+			}
+			if err != nil {
+				return err
+			}
+			if caixa, err = tx.fechar(ctx, rotuloTranscricao(id), []byte(texto)); err != nil {
+				return err
+			}
+			texto = ""
+		}
+		r, err := tx.q.ExecContext(ctx, `UPDATE transcricoes SET estado = 'pronta', texto = ?, caixa = ?, modelo = ? WHERE message_pk = ?`, texto, caixa, modelo, pk)
 		if err := conferirAfetadas(r, err); err != nil {
 			return err
 		}
@@ -162,6 +192,13 @@ func (b *Banco) AdiarTranscricao(ctx context.Context, pk int64, tentativas int, 
 // FalharTranscricao tira o áudio da fila de vez.
 func (b *Banco) FalharTranscricao(ctx context.Context, pk int64) error {
 	_, err := b.q.ExecContext(ctx, `UPDATE transcricoes SET estado = 'falhou' WHERE message_pk = ? AND estado = 'pendente'`, pk)
+	return err
+}
+
+// EsquecerTranscricao tira da fila um áudio que não dá mais para baixar sem a
+// chave da conta. Não é falha: um pedido novo o põe de volta.
+func (b *Banco) EsquecerTranscricao(ctx context.Context, pk int64) error {
+	_, err := b.q.ExecContext(ctx, `DELETE FROM transcricoes WHERE message_pk = ? AND estado = 'pendente'`, pk)
 	return err
 }
 

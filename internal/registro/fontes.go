@@ -37,12 +37,15 @@ type Mudanca struct {
 }
 
 // MensagemAoVivo registra uma mensagem já gravada no mensagens.db (recebida,
-// enviada pelo celular ou, com ViaAPI, pelo hub). Nomes, mídia e via_api
-// saem do banco.
+// enviada pelo celular ou, com ViaAPI, pelo hub). Nomes e via_api saem do
+// banco; texto e mídia, de m, porque em conta cifrada o banco não os devolve.
 func (l *Log) MensagemAoVivo(ctx context.Context, contaID string, m mensagens.Mensagem) {
 	b, err := l.bancos.Da(contaID)
 	if err == nil {
-		m, err = b.Mensagem(ctx, m.ChatJID, m.ID)
+		texto, md := m.Texto, m.Midia
+		if m, err = b.Envelope(ctx, m.ChatJID, m.ID); err == nil {
+			m.Texto, m.Midia = texto, md
+		}
 	}
 	if err != nil {
 		l.log.Warn("log de eventos: ler mensagem", "conta", contaID, "erro", err)
@@ -62,11 +65,11 @@ func conversaDe(m mensagens.Mensagem) eventos.Conversa {
 }
 
 // TranscricaoPronta registra o texto de um áudio, já gravado no banco.
-func (l *Log) TranscricaoPronta(ctx context.Context, contaID, chatJID, id string) {
+func (l *Log) TranscricaoPronta(ctx context.Context, contaID, chatJID, id, texto string) {
 	b, err := l.bancos.Da(contaID)
 	var m mensagens.Mensagem
 	if err == nil {
-		m, err = b.Mensagem(ctx, chatJID, id)
+		m, err = b.Envelope(ctx, chatJID, id)
 	}
 	if errors.Is(err, mensagens.ErrNaoEncontrado) || (err == nil && m.Transcricao == nil) {
 		return // apagada logo depois de transcrita
@@ -75,7 +78,7 @@ func (l *Log) TranscricaoPronta(ctx context.Context, contaID, chatJID, id string
 		l.log.Warn("log de eventos: ler transcrição", "conta", contaID, "erro", err)
 		return
 	}
-	texto, cortado := eventos.Cortar(m.Transcricao.Texto)
+	texto, cortado := eventos.Cortar(texto)
 	l.gravarSemErro(ctx, contaID, &eventos.Transcricao{Conversa: conversaDe(m), Texto: texto, Cortado: cortado})
 }
 

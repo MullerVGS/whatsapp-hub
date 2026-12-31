@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -28,6 +29,7 @@ type hub struct {
 	falsos  *sessoes.Falsos
 	gerente *sessoes.Gerente
 	bancos  *mensagens.Bancos
+	chaves  *cifrateste.Chaves // nil fora da rodada cifrada
 	ing     *ingestao.Ingestor
 	parado  bool
 }
@@ -43,6 +45,7 @@ func subirHub(t *testing.T, dataDir string) *hub {
 	g.BackoffMin, g.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
 	bancos := mensagens.NovosBancos(store.Pasta)
+	chaves := cifrateste.Cifrar(t, store, bancos)
 	ing := ingestao.Novo(bancos, nil)
 	ing.Ligar(g)
 	if err := g.Iniciar(context.Background()); err != nil {
@@ -50,7 +53,7 @@ func subirHub(t *testing.T, dataDir string) *hub {
 	}
 	h := &hub{
 		srv:     httptest.NewServer(servidor.Novo(servidor.Opcoes{Contas: store, Gerente: g, Mensagens: bancos})),
-		dataDir: dataDir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing,
+		dataDir: dataDir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing, chaves: chaves,
 	}
 	t.Cleanup(h.parar)
 	return h

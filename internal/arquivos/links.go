@@ -9,13 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 )
 
 type tipoLink byte
@@ -28,11 +31,13 @@ const (
 type link struct {
 	tipo   tipoLink
 	conta  string
-	rel    string // download: arquivo no store da conta
 	nome   string
 	expira time.Time
 	emUso  bool
 	usado  bool
+	// arquivo é o do download; chave, com que o upload é guardado.
+	arquivo Guardado
+	chave   mensagens.Chave
 }
 
 var reToken = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -95,8 +100,8 @@ func (s *Servico) pegar(token string, tipo tipoLink) *link {
 func horario(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // LinkDownload cria um link temporário para um arquivo do store da conta.
-func (s *Servico) LinkDownload(base, conta, rel, nome string) (url, expira string, err error) {
-	if _, _, _, err := s.NoStore(conta, rel); err != nil {
+func (s *Servico) LinkDownload(base, conta string, g Guardado, nome string) (url, expira string, err error) {
+	if _, _, _, err := s.NoStore(conta, g.Rel); err != nil {
 		return "", "", err
 	}
 	nome = NomeSeguro(nome)
@@ -104,7 +109,7 @@ func (s *Servico) LinkDownload(base, conta, rel, nome string) (url, expira strin
 		nome = "arquivo"
 	}
 	exp := s.o.Agora().Add(s.o.DuracaoLink)
-	token, err := s.novoLink(&link{tipo: linkDownload, conta: conta, rel: rel, nome: nome, expira: exp})
+	token, err := s.novoLink(&link{tipo: linkDownload, conta: conta, arquivo: g, nome: nome, expira: exp})
 	if err != nil {
 		return "", "", err
 	}
@@ -121,7 +126,7 @@ type Upload struct {
 }
 
 // LinkUpload cria um link de upload de uso único para a conta.
-func (s *Servico) LinkUpload(base, conta, nome string) (Upload, error) {
+func (s *Servico) LinkUpload(base, conta string, k mensagens.Chave, nome string) (Upload, error) {
 	s.limparUploads(conta)
 	livre := s.o.CotaUploads - s.usoDeUploads(conta)
 	if livre <= 0 {
@@ -132,7 +137,7 @@ func (s *Servico) LinkUpload(base, conta, nome string) (Upload, error) {
 		nome = "arquivo"
 	}
 	exp := s.o.Agora().Add(s.o.DuracaoLink)
-	token, err := s.novoLink(&link{tipo: linkUpload, conta: conta, nome: nome, expira: exp})
+	token, err := s.novoLink(&link{tipo: linkUpload, conta: conta, nome: nome, expira: exp, chave: mensagens.Chave{Conta: k.Conta, Publica: k.Publica}})
 	if err != nil {
 		return Upload{}, err
 	}
@@ -173,9 +178,10 @@ func (s *Servico) servirDownload(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	s.mu.Lock()
 	l := s.pegar(token, linkDownload)
-	var conta, rel, nome string
+	var conta, nome string
+	var g Guardado
 	if l != nil {
-		conta, rel, nome = l.conta, l.rel, l.nome
+		conta, g, nome = l.conta, l.arquivo, l.nome
 	}
 	s.mu.Unlock()
 	if l == nil {
@@ -183,27 +189,22 @@ func (s *Servico) servirDownload(w http.ResponseWriter, r *http.Request) {
 		naoEncontrado(w)
 		return
 	}
-	abs, _, _, err := s.NoStore(conta, rel)
+	_, _, info, err := s.NoStore(conta, g.Rel)
 	if err != nil {
 		s.log.Info("arquivos: arquivo do link sumiu", "conta", conta, "link", marca(token))
 		naoEncontrado(w)
 		return
 	}
-	f, err := os.Open(abs)
+	f, err := g.Abrir()
 	if err != nil {
 		naoEncontrado(w)
 		return
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		naoEncontrado(w)
-		return
-	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": nome}))
 	s.log.Info("arquivos: download", "conta", conta, "link", marca(token), "metodo", r.Method,
-		"range", r.Header.Get("Range") != "", "bytes", info.Size())
+		"range", r.Header.Get("Range") != "", "bytes", g.Tamanho)
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
@@ -243,23 +244,22 @@ func (s *Servico) receberUpload(w http.ResponseWriter, r *http.Request) {
 		responderJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": "erro interno"})
 		return
 	}
-	destino := filepath.Join(pasta, l.nome)
-	f, err := os.OpenFile(destino, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		apagar(destino)
-		responderJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": "erro interno"})
-		return
+	emDisco := l.nome
+	if l.chave.Publica != nil {
+		emDisco = nomeCifrado
 	}
+	destino := filepath.Join(pasta, emDisco)
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r.Body, limite+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
+	n, _, err := escrever(destino, l.chave, l.nome, io.TeeReader(io.LimitReader(r.Body, limite+1), h))
 	falhar := func(status int, msg string) {
 		apagar(destino)
 		responderJSON(w, status, map[string]any{"success": false, "message": msg})
 	}
 	switch {
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, fs.ErrExist), errors.Is(err, syscall.ENOSPC):
+		s.log.Error("arquivos: guardar upload", "conta", l.conta, "tipo_erro", fmt.Sprintf("%T", err))
+		falhar(http.StatusInternalServerError, "erro interno")
+		return
 	case err != nil:
 		falhar(http.StatusBadRequest, "upload interrompido")
 		return
@@ -270,7 +270,7 @@ func (s *Servico) receberUpload(w http.ResponseWriter, r *http.Request) {
 		falhar(http.StatusBadRequest, "corpo vazio; mande o arquivo como corpo cru do pedido")
 		return
 	}
-	rel := filepath.ToSlash(filepath.Join(PastaUploads, filepath.Base(pasta), l.nome))
+	rel := filepath.ToSlash(filepath.Join(PastaUploads, filepath.Base(pasta), emDisco))
 	s.log.Info("arquivos: upload recebido", "conta", l.conta, "link", marca(token), "bytes", n)
 	responderJSON(w, http.StatusOK, map[string]any{
 		"success": true, "file_path": rel, "filename": l.nome, "size_bytes": n,

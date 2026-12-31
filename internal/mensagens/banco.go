@@ -82,23 +82,35 @@ END;
 // Banco é o mensagens.db de uma conta.
 type Banco struct {
 	db *sql.DB
+	// cifra é nil em conta aberta; leitor, sem a chave da conta (ComChave).
+	cifra  *cifra
+	leitor *leitor
+	// soEnvelope deixa o que está trancado de fora, em vez de falhar.
+	soEnvelope bool
 	// q é o banco ou, dentro de EmTransacao, a transação.
-	q interface {
-		ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
-		QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
-		QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
-	}
+	q consultas
+}
+
+type consultas interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
 }
 
 // EmTransacao roda f numa transação: as gravações feitas pelo Banco que f
 // recebe entram juntas ou nenhuma entra. Não aninha.
 func (b *Banco) EmTransacao(ctx context.Context, f func(tx *Banco) error) error {
+	if err := b.prepararEpoca(ctx); err != nil {
+		return err
+	}
 	tx, err := b.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := f(&Banco{db: b.db, q: tx}); err != nil {
+	c := *b
+	c.q = tx
+	if err := f(&c); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -126,7 +138,12 @@ func Abrir(pasta string) (*Banco, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrar %s: %w", Arquivo, err)
 	}
-	return &Banco{db: db, q: db}, nil
+	c, err := carregarCifra(db)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("chave de %s: %w", Arquivo, err)
+	}
+	return &Banco{db: db, q: db, cifra: c}, nil
 }
 
 // Fechar fecha o banco.
@@ -139,6 +156,9 @@ func (b *Banco) DB() *sql.DB { return b.db }
 // Bancos abre e guarda o mensagens.db de cada conta.
 type Bancos struct {
 	pasta func(contaID string) string
+	// ChaveNova dá a chave pública com que o banco de uma conta ainda sem
+	// mensagens passa a cifrado ao ser aberto; nil dela = continua aberto.
+	ChaveNova func(contaID string) ([]byte, error)
 
 	mu      sync.Mutex
 	abertos map[string]*Banco
@@ -167,8 +187,26 @@ func (bs *Bancos) Da(contaID string) (*Banco, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := bs.cifrarNovo(contaID, b); err != nil {
+		b.Fechar()
+		return nil, err
+	}
 	bs.abertos[contaID] = b
 	return b, nil
+}
+
+func (bs *Bancos) cifrarNovo(contaID string, b *Banco) error {
+	if bs.ChaveNova == nil || b.Cifrado() {
+		return nil
+	}
+	k, err := bs.ChaveNova(contaID)
+	if err != nil || k == nil {
+		return err
+	}
+	if err := b.Cifrar(context.Background(), contaID, k); !errors.Is(err, ErrNaoVazio) {
+		return err
+	}
+	return nil
 }
 
 // FecharConta fecha o banco de uma conta (antes de apagar a pasta, por exemplo).

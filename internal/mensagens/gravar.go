@@ -90,10 +90,29 @@ func (b *Banco) GravarMensagem(ctx context.Context, m Mensagem) error {
 	if md == nil {
 		md = &Midia{}
 	}
+	var cx caixas
+	buscavel := false
+	if b.cifra != nil {
+		var err error
+		buscavel = m.Texto != "" || md.Arquivo != ""
+		if m.Texto != "" {
+			if cx.texto, err = b.fechar(ctx, rotuloTexto(m.ID), []byte(m.Texto)); err != nil {
+				return err
+			}
+		}
+		if m.Midia != nil {
+			if cx.midia, err = b.fecharMidia(ctx, m.ID, *md); err != nil {
+				return err
+			}
+		}
+		m.Texto = ""
+		md = &Midia{Tipo: md.Tipo, Mimetype: md.Mimetype, Tamanho: md.Tamanho, Voz: md.Voz, Segundos: md.Segundos}
+	}
 	_, err := b.q.ExecContext(ctx, `INSERT INTO messages
 		(id, chat_jid, sender, sender_name, content, timestamp, is_from_me, via_api,
-		 media_type, filename, mimetype, url, direct_path, media_key, file_sha256, file_enc_sha256, file_length, voice, seconds)
-		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 media_type, filename, mimetype, url, direct_path, media_key, file_sha256, file_enc_sha256, file_length, voice, seconds,
+		 caixa_texto, caixa_midia, buscavel)
+		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id, chat_jid) DO UPDATE SET
 			sender = excluded.sender,
 			sender_name = COALESCE(excluded.sender_name, messages.sender_name),
@@ -111,9 +130,13 @@ func (b *Banco) GravarMensagem(ctx context.Context, m Mensagem) error {
 			file_enc_sha256 = excluded.file_enc_sha256,
 			file_length = excluded.file_length,
 			voice = excluded.voice,
-			seconds = MAX(messages.seconds, excluded.seconds)`,
+			seconds = MAX(messages.seconds, excluded.seconds),
+			caixa_texto = excluded.caixa_texto,
+			caixa_midia = excluded.caixa_midia,
+			buscavel = excluded.buscavel`,
 		m.ID, m.ChatJID, m.Remetente, m.NomeEnviado, m.Texto, m.Em.Unix(), m.DeMim, m.ViaAPI,
-		md.Tipo, md.Arquivo, md.Mimetype, md.URL, md.DirectPath, md.MediaKey, md.FileSHA256, md.FileEncSHA256, md.Tamanho, md.Voz, md.Segundos)
+		md.Tipo, md.Arquivo, md.Mimetype, md.URL, md.DirectPath, md.MediaKey, md.FileSHA256, md.FileEncSHA256, md.Tamanho, md.Voz, md.Segundos,
+		cx.texto, cx.midia, buscavel)
 	return err
 }
 
@@ -257,6 +280,14 @@ func ultimoNomeEnviado(ctx context.Context, tx *sql.Tx, chatJID string) string {
 
 // AtualizarTexto troca o texto de uma mensagem (edição); ErrNaoEncontrado se não existe.
 func (b *Banco) AtualizarTexto(ctx context.Context, chatJID, id, texto string) error {
+	if b.cifra != nil {
+		caixa, err := b.fechar(ctx, rotuloTexto(id), []byte(texto))
+		if err != nil {
+			return err
+		}
+		r, err := b.q.ExecContext(ctx, `UPDATE messages SET caixa_texto = ?, buscavel = 1 WHERE chat_jid = ? AND id = ?`, caixa, chatJID, id)
+		return conferirAfetadas(r, err)
+	}
 	r, err := b.q.ExecContext(ctx, `UPDATE messages SET content = ? WHERE chat_jid = ? AND id = ?`, texto, chatJID, id)
 	return conferirAfetadas(r, err)
 }

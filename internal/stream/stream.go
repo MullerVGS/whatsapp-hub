@@ -123,7 +123,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	relogio := time.NewTicker(ping)
 	defer relogio.Stop()
-	filtro := registro.Filtro{Chats: tk.Chats, Limite: registro.LimiteMaximo}
+	filtro := registro.Filtro{Chats: tk.Chats, SoInteiros: true, Limite: registro.LimiteMaximo}
 	for {
 		// Lê até o último cursor dado agora; o que passar no filtro sai, e o
 		// cursor avança até o teto mesmo sem nada para mandar.

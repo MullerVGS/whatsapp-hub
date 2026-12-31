@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
@@ -57,6 +58,7 @@ func subirComTranscricao(t *testing.T, motor transcricao.Motor) *ambienteEventos
 	}
 	t.Cleanup(func() { store.Fechar() })
 	a := &ambiente{contas: store, logs: &logSeguro{}, bancos: mensagens.NovosBancos(store.Pasta)}
+	a.chaves = cifrateste.Cifrar(t, store, a.bancos)
 	lg := slog.New(slog.NewTextHandler(a.logs, nil))
 	e := &ambienteEventos{}
 	e.log = registro.Novo(a.bancos, registro.Opcoes{Log: lg, Agora: func() time.Time {
@@ -345,6 +347,12 @@ func TestEventosNoContratoDoStream(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	// O falso se diz conectado antes de avisar quem ouve.
+	ate(t, "a reconexão no log", func() bool {
+		evs := e.todos(t, conta)
+		s, ok := evs[len(evs)-1].(*eventos.Sessao)
+		return ok && s.Estado == eventos.Conectado
+	})
 	f.Emitir(&events.TemporaryBan{Code: events.TempBanSentToTooManyPeople})
 
 	// Ações pela API.

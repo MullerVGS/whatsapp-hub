@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -59,6 +60,7 @@ func subirComIngestao(t *testing.T) *ambienteIngestao {
 	}
 	t.Cleanup(func() { store.Fechar() })
 	a := &ambiente{contas: store, logs: &logSeguro{}, bancos: mensagens.NovosBancos(store.Pasta)}
+	a.chaves = cifrateste.Cifrar(t, store, a.bancos)
 	log := slog.New(slog.NewTextHandler(a.logs, nil))
 
 	falsos := sessoes.NovosFalsos()

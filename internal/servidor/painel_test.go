@@ -16,7 +16,6 @@ import (
 
 var secoes = []struct{ caminho, nome string }{
 	{"/", "Início"},
-	{"/mensagens", "Mensagens"},
 	{"/agentes", "Agentes"},
 	{"/ajustes", "Ajustes"},
 }
@@ -56,6 +55,22 @@ func TestSecoesSemLoginRecusamSemCitarOProduto(t *testing.T) {
 	}
 }
 
+// O painel abre só com o login, que não é a chave da conta: conteúdo de
+// mensagem só sai para agente.
+func TestPainelNaoMostraMensagens(t *testing.T) {
+	h := subirHub(t, t.TempDir())
+	f := h.pareada(t, "dono@x.com")
+	f.Emitir(evTexto("P1", jBruno, jBruno, false, "Bruno", "texto que não aparece", time.Now()))
+	for _, caminho := range []string{"/mensagens", "/mensagens/conversa?jid=" + url.QueryEscape(jBruno.String()), "/mensagens?q=texto"} {
+		if st, corpo := h.req(t, "GET", caminho, "dono@x.com", nil, nil); st != http.StatusNotFound || strings.Contains(corpo, "aparece") {
+			t.Errorf("%s = %d", caminho, st)
+		}
+	}
+	for _, s := range secoes {
+		naoDeve(t, h.pagina(t, s.caminho, "dono@x.com"), "texto que não aparece", "/mensagens")
+	}
+}
+
 func TestInicioSemNumeroChamaParaParear(t *testing.T) {
 	a := subir(t)
 	_, corpo := a.get(t, "/", "dono@x.com")
@@ -69,9 +84,8 @@ func TestInicioSemNumeroChamaParaParear(t *testing.T) {
 func TestSecoesVaziasDizemQueNaoHaDados(t *testing.T) {
 	a := subir(t)
 	casos := map[string][]string{
-		"/mensagens": {"Ainda não há conversas"},
-		"/agentes":   {"Nenhum agente conectado ainda", "Nenhuma ação registrada"},
-		"/ajustes":   {"Nenhum token criado", "Nenhum número pareado", "dono@x.com"},
+		"/agentes": {"Nenhum agente conectado ainda", "Nenhuma ação registrada"},
+		"/ajustes": {"Nenhum token criado", "Nenhum número pareado", "dono@x.com"},
 	}
 	for caminho, frases := range casos {
 		_, corpo := a.get(t, caminho, "dono@x.com")

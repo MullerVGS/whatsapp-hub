@@ -156,6 +156,10 @@ func Importar(ctx context.Context, o Opcoes) (r Relatorio, err error) {
 	if messagesDB != "" {
 		t := time.Now()
 		b, err := mensagens.Abrir(pasta)
+		if err == nil && b.Cifrado() {
+			b.Fechar()
+			err = errors.New("a conta é cifrada: a importação do fork não grava nela")
+		}
 		if err != nil {
 			return r, fmt.Errorf("mensagens: %w", err)
 		}

@@ -10,12 +10,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 )
 
 // Download por URL sem alcançar a rede interna: cada conexão resolve o nome
@@ -127,12 +128,14 @@ func (s *Servico) discar(ctx context.Context, rede, endereco string) (net.Conn, 
 // baixado é um arquivo trazido por URL para uploads/.
 type baixado struct {
 	caminho string
+	chave   []byte // do arquivo, em conta cifrada
+	tamanho int64
 	nome    string // sugerido pelo Content-Disposition ou pela URL
 	tipo    string // Content-Type da resposta
 }
 
 // baixarURL baixa em streaming para uma pasta nova em uploads/ da conta.
-func (s *Servico) baixarURL(ctx context.Context, conta, bruta string) (baixado, error) {
+func (s *Servico) baixarURL(ctx context.Context, conta string, k mensagens.Chave, bruta string) (baixado, error) {
 	u, err := url.Parse(bruta)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return baixado{}, errEsquema
@@ -188,15 +191,10 @@ func (s *Servico) baixarURL(ctx context.Context, conta, bruta string) (baixado, 
 		return baixado{}, err
 	}
 	destino := filepath.Join(pasta, nome)
-	f, err := os.OpenFile(destino, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		apagar(destino)
-		return baixado{}, err
+	if k.Publica != nil {
+		destino = filepath.Join(pasta, nomeCifrado)
 	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, limite+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
+	n, chave, err := escrever(destino, k, nome, io.LimitReader(resp.Body, limite+1))
 	switch {
 	case err != nil:
 		apagar(destino)
@@ -209,5 +207,5 @@ func (s *Servico) baixarURL(ctx context.Context, conta, bruta string) (baixado, 
 	if t, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil {
 		tipo = t
 	}
-	return baixado{caminho: destino, nome: nome, tipo: tipo}, nil
+	return baixado{caminho: destino, chave: chave, tamanho: n, nome: nome, tipo: tipo}, nil
 }

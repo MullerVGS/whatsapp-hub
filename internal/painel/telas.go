@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/painel/estaticos"
 )
 
@@ -23,10 +24,9 @@ var arquivos embed.FS
 
 // Seções da barra de baixo. Uma tela fora da barra usa Secao vazia.
 const (
-	SecaoInicio    = "inicio"
-	SecaoMensagens = "mensagens"
-	SecaoAgentes   = "agentes"
-	SecaoAjustes   = "ajustes"
+	SecaoInicio  = "inicio"
+	SecaoAgentes = "agentes"
+	SecaoAjustes = "ajustes"
 )
 
 // Pagina é o que o layout base recebe. Cada tela lê os próprios dados em Dados.
@@ -127,4 +127,29 @@ func inicial(email string) string {
 		return "?"
 	}
 	return string(unicode.ToUpper(r))
+}
+
+var diasCurtos = [...]string{"dom", "seg", "ter", "qua", "qui", "sex", "sáb"}
+
+// horaCurta é a hora da lista: "18:30" hoje, "ontem", o dia da semana nos
+// últimos 7 dias e a data antes disso. Horário de Brasília.
+func horaCurta(t, agora time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t, agora = t.In(mensagens.Brasilia), agora.In(mensagens.Brasilia)
+	hoje := time.Date(agora.Year(), agora.Month(), agora.Day(), 0, 0, 0, 0, mensagens.Brasilia)
+	dia := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, mensagens.Brasilia)
+	switch dias := int(hoje.Sub(dia).Hours() / 24); {
+	case dias <= 0:
+		return t.Format("15:04")
+	case dias == 1:
+		return "ontem"
+	case dias < 7:
+		return diasCurtos[t.Weekday()]
+	case t.Year() == agora.Year():
+		return t.Format("02/01")
+	default:
+		return t.Format("02/01/06")
+	}
 }

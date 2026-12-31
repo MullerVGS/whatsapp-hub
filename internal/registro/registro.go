@@ -8,6 +8,9 @@
 // sessões (Ligar) e as tools que agem no WhatsApp. Quem lê: get_new_messages
 // (Depois + posições), read_and_confirm (posições) e o /stream (Depois,
 // Ultimo e Assinar/Esperar para acordar quando chega evento novo).
+//
+// Em conta cifrada o log no disco só diz qual mensagem mudou e quando; o evento
+// inteiro fica um tempo na memória, para o /stream (memoria.go).
 package registro
 
 import (
@@ -76,6 +79,7 @@ type Log struct {
 	agora  func() time.Time
 
 	mu         sync.Mutex
+	memoria    map[string][]lembrado
 	preparados map[*sql.DB]bool
 	assinantes map[string]map[*Assinatura]struct{}
 	expurgoEm  map[string]time.Time
@@ -93,6 +97,7 @@ func Novo(bancos *mensagens.Bancos, o Opcoes) *Log {
 	return &Log{
 		bancos: bancos, log: o.Log, agora: o.Agora,
 		preparados: map[*sql.DB]bool{}, assinantes: map[string]map[*Assinatura]struct{}{},
+		memoria:   map[string][]lembrado{},
 		expurgoEm: map[string]time.Time{}, estado: map[string]eventos.EstadoSessao{},
 	}
 }
@@ -127,6 +132,10 @@ func (l *Log) Gravar(ctx context.Context, contaID string, ev eventos.Evento) (in
 	if err != nil {
 		return 0, err
 	}
+	b, err := l.bancos.Da(contaID)
+	if err != nil {
+		return 0, err
+	}
 	ev = comCursor(ev, 0)
 	if ev == nil {
 		return 0, eventos.ErrTipoDesconhecido
@@ -154,6 +163,10 @@ func (l *Log) Gravar(ctx context.Context, contaID string, ev eventos.Evento) (in
 	}
 	if tipo != eventos.TipoSessao {
 		horario = conv.Horario
+	}
+	soNaMemoria := b.Cifrado() && tipo != eventos.TipoSessao
+	if soNaMemoria {
+		dados = nil
 	}
 	agora := l.agora()
 	if horario.IsZero() {
@@ -183,6 +196,9 @@ func (l *Log) Gravar(ctx context.Context, contaID string, ev eventos.Evento) (in
 	})
 	if err != nil || cursor == 0 {
 		return 0, err
+	}
+	if soNaMemoria {
+		l.lembrar(contaID, comCursor(ev, cursor), agora)
 	}
 	l.avisar(contaID)
 	l.expurgarDeVezEmQuando(ctx, contaID, agora)
@@ -250,13 +266,17 @@ type Filtro struct {
 	Desde time.Time
 	// Ate: só cursores até este (inclusive); 0 = sem teto.
 	Ate int64
+	// SoInteiros pula, em conta cifrada, os eventos que já saíram da memória
+	// e de que só se sabe a mensagem.
+	SoInteiros bool
 	// Limite padrão LimitePadrao, máximo LimiteMaximo.
 	Limite int
 }
 
 // Depois devolve os eventos da conta com cursor maior que cursor, em ordem
 // de cursor. Um cursor mais velho que a retenção começa do mais antigo que
-// houver; buracos no cursor são normais (filtro e limpeza).
+// houver; buracos no cursor são normais (filtro e limpeza). Em conta cifrada,
+// um evento fora da memória vem só com a conversa, o ID e o horário.
 func (l *Log) Depois(ctx context.Context, contaID string, cursor int64, f Filtro) ([]eventos.Evento, error) {
 	db, err := l.db(ctx, contaID)
 	if err != nil {
@@ -302,7 +322,7 @@ func (l *Log) Depois(ctx context.Context, contaID string, cursor int64, f Filtro
 		lim = LimitePadrao
 	}
 	args = append(args, min(lim, LimiteMaximo))
-	rows, err := db.QueryContext(ctx, `SELECT cursor, dados FROM eventos WHERE `+strings.Join(where, " AND ")+`
+	rows, err := db.QueryContext(ctx, `SELECT cursor, dados, tipo, chat_jid, message_id, via_api, horario FROM eventos WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY cursor LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
@@ -311,9 +331,22 @@ func (l *Log) Depois(ctx context.Context, contaID string, cursor int64, f Filtro
 	var lista []eventos.Evento
 	for rows.Next() {
 		var c int64
-		var dados string
-		if err := rows.Scan(&c, &dados); err != nil {
+		var dados, tipo string
+		var conv eventos.Conversa
+		var em int64
+		if err := rows.Scan(&c, &dados, &tipo, &conv.ChatJID, &conv.MessageID, &conv.ViaAPI, &em); err != nil {
 			return nil, err
+		}
+		if dados == "" {
+			ev := l.lembrado(contaID, c)
+			if ev == nil && !f.SoInteiros {
+				conv.Horario, conv.Grupo = horario(time.UnixMilli(em)), mensagens.EhGrupo(conv.ChatJID)
+				ev = comCursor(soConversa(eventos.Tipo(tipo), conv), c)
+			}
+			if ev != nil {
+				lista = append(lista, ev)
+			}
+			continue
 		}
 		ev, err := eventos.Ler([]byte(dados))
 		if err != nil {
@@ -453,6 +486,7 @@ func (l *Log) Rodar(ctx context.Context, cada time.Duration, contas func(context
 			return
 		case <-t.C:
 		}
+		l.esquecerVelhos(l.agora())
 		ids, err := contas(ctx)
 		if err != nil {
 			l.log.Warn("log de eventos: listar contas", "erro", err)

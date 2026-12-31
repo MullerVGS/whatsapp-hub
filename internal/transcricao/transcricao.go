@@ -73,7 +73,20 @@ type Servico struct {
 	mudou   chan struct{}
 	foraAte time.Time
 	servida map[string]time.Time
+	fontes  map[chaveFonte]fonte
 }
+
+// fonte é de onde sai um áudio de conta cifrada: o banco não devolve o que dá
+// para baixar, então isso fica na memória enquanto o áudio está na fila. Depois
+// de um reinício não há fonte, e o áudio espera um agente pedir de novo.
+type fonte struct {
+	midia mensagens.Midia
+	// guardado abre o arquivo que o get_media já baixou; nil se não há.
+	guardado func() (io.ReadCloser, error)
+	em       time.Time
+}
+
+type chaveFonte struct{ conta, chat, id string }
 
 // Novo prepara o serviço; Rodar processa a fila.
 func Novo(o Opcoes) (*Servico, error) {
@@ -98,7 +111,7 @@ func Novo(o Opcoes) (*Servico, error) {
 			return nil, err
 		}
 	}
-	return &Servico{o: o, acorda: make(chan struct{}, 1), mudou: make(chan struct{}), servida: map[string]time.Time{}}, nil
+	return &Servico{o: o, acorda: make(chan struct{}, 1), mudou: make(chan struct{}), servida: map[string]time.Time{}, fontes: map[chaveFonte]fonte{}}, nil
 }
 
 // Ligada diz se a conta transcreve sozinha as notas de voz que chegam (o padrão).
@@ -128,6 +141,7 @@ func (s *Servico) AoVivo(ctx context.Context, contaID string, b *mensagens.Banco
 	}
 	ligada, err := Ligada(ctx, b)
 	if err == nil && ligada {
+		s.lembrar(contaID, b, m, nil)
 		err = b.EnfileirarTranscricao(ctx, m.ChatJID, m.ID)
 	}
 	if err != nil {
@@ -138,8 +152,9 @@ func (s *Servico) AoVivo(ctx context.Context, contaID string, b *mensagens.Banco
 }
 
 // Pedir passa o áudio na frente da fila e espera até espera pelo resultado.
-// Devolve a mensagem como ficou: ainda pendente se não deu tempo.
-func (s *Servico) Pedir(ctx context.Context, contaID string, b *mensagens.Banco, m mensagens.Mensagem, espera time.Duration) (mensagens.Mensagem, error) {
+// Devolve a mensagem como ficou: ainda pendente se não deu tempo. guardado abre
+// o áudio que o hub já tem, se tiver.
+func (s *Servico) Pedir(ctx context.Context, contaID string, b *mensagens.Banco, m mensagens.Mensagem, espera time.Duration, guardado func() (io.ReadCloser, error)) (mensagens.Mensagem, error) {
 	if s == nil || m.Midia == nil || m.Midia.Tipo != "audio" {
 		return m, nil
 	}
@@ -147,6 +162,7 @@ func (s *Servico) Pedir(ctx context.Context, contaID string, b *mensagens.Banco,
 		return m, nil
 	}
 	mudou := s.sinal()
+	s.lembrar(contaID, b, m, guardado)
 	if err := b.PedirTranscricao(ctx, m.ChatJID, m.ID, maxTentativas-1); err != nil {
 		return m, err
 	}
@@ -170,6 +186,27 @@ func (s *Servico) Pedir(ctx context.Context, contaID string, b *mensagens.Banco,
 			return atual, ctx.Err()
 		}
 	}
+}
+
+func (s *Servico) lembrar(contaID string, b *mensagens.Banco, m mensagens.Mensagem, guardado func() (io.ReadCloser, error)) {
+	if !b.Cifrado() {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agora := time.Now()
+	for k, f := range s.fontes {
+		if agora.Sub(f.em) > validade {
+			delete(s.fontes, k)
+		}
+	}
+	s.fontes[chaveFonte{contaID, m.ChatJID, m.ID}] = fonte{midia: *m.Midia, guardado: guardado, em: agora}
+}
+
+func (s *Servico) esquecer(conta string, it mensagens.ItemTranscricao) {
+	s.mu.Lock()
+	delete(s.fontes, chaveFonte{conta, it.ChatJID, it.MessageID})
+	s.mu.Unlock()
 }
 
 func (s *Servico) sinal() chan struct{} {
@@ -268,6 +305,7 @@ func (s *Servico) proxima(ctx context.Context, contas func(context.Context) ([]s
 var (
 	errExpirada    = errors.New("o WhatsApp não tem mais o áudio")
 	errSemDownload = errors.New("sem dados de download")
+	errSemFonte    = errors.New("conta cifrada: só com o pedido de um agente")
 )
 
 func (s *Servico) processar(ctx context.Context, conta string, b *mensagens.Banco, it mensagens.ItemTranscricao) {
@@ -277,12 +315,21 @@ func (s *Servico) processar(ctx context.Context, conta string, b *mensagens.Banc
 		return // desligando: fica na fila como estava
 	}
 	log := s.o.Log.With("conta", conta)
+	if errors.Is(err, errSemFonte) {
+		// Sobrou de antes de um reinício. Sai da fila sem ser falha.
+		if err := b.EsquecerTranscricao(ctx, it.PK); err != nil {
+			log.Error("transcrição: tirar da fila", "erro", err)
+			s.pausar()
+		}
+		return
+	}
 	velho := time.Since(it.CriadaEm) > validade
 	resultado := "falha"
 	switch {
 	case err == nil:
 		err = b.ConcluirTranscricao(ctx, it.PK, resp.Texto, resp.Modelo, resp.Segundos)
 		if errors.Is(err, mensagens.ErrNaoEncontrado) {
+			s.esquecer(conta, it)
 			return // apagada enquanto transcrevia
 		}
 		if err != nil {
@@ -290,12 +337,14 @@ func (s *Servico) processar(ctx context.Context, conta string, b *mensagens.Banc
 			s.adiar(ctx, b, it, it.Tentativas+1)
 			return
 		}
+		s.esquecer(conta, it)
 		s.o.Metricas.Transcricao(conta, "ok", time.Since(inicio), resp.Segundos)
 		if it.Automatica {
-			s.o.Eventos.TranscricaoPronta(ctx, conta, it.ChatJID, it.MessageID)
+			s.o.Eventos.TranscricaoPronta(ctx, conta, it.ChatJID, it.MessageID, resp.Texto)
 		}
 		return
 	case errors.Is(err, mensagens.ErrNaoEncontrado):
+		s.esquecer(conta, it)
 		return
 	case errors.Is(err, transcritor.ErrIndisponivel) && !velho:
 		s.pausar()
@@ -313,6 +362,7 @@ func (s *Servico) processar(ctx context.Context, conta string, b *mensagens.Banc
 		s.adiar(ctx, b, it, it.Tentativas+1)
 		return
 	}
+	s.esquecer(conta, it)
 	log.Warn("transcrição: desistiu", "resultado", resultado, "tipo_erro", fmt.Sprintf("%T", err))
 	s.o.Metricas.Transcricao(conta, resultado, time.Since(inicio), 0)
 	if err := b.FalharTranscricao(ctx, it.PK); err != nil {
@@ -336,14 +386,27 @@ func (s *Servico) adiar(ctx context.Context, b *mensagens.Banco, it mensagens.It
 func (s *Servico) transcrever(ctx context.Context, conta string, b *mensagens.Banco, it mensagens.ItemTranscricao) (transcritor.Resposta, error) {
 	ctx, cancel := context.WithTimeout(ctx, maxPorAudio)
 	defer cancel()
-	m, err := b.Mensagem(ctx, it.ChatJID, it.MessageID)
+	m, err := b.Envelope(ctx, it.ChatJID, it.MessageID)
 	if err != nil {
 		return transcritor.Resposta{}, err
 	}
 	if m.Midia == nil {
 		return transcritor.Resposta{}, errSemDownload
 	}
-	f, err := s.abrir(ctx, conta, m)
+	var guardado func() (io.ReadCloser, error)
+	if b.Cifrado() {
+		s.mu.Lock()
+		fo, ok := s.fontes[chaveFonte{conta, it.ChatJID, it.MessageID}]
+		s.mu.Unlock()
+		if !ok {
+			return transcritor.Resposta{}, errSemFonte
+		}
+		m.Midia, guardado = &fo.midia, fo.guardado
+	} else if s.o.Arquivos != nil {
+		nome := arquivos.NomeDaMidia(m.Midia.Tipo, m.Midia.Arquivo, m.Midia.Mimetype)
+		guardado = func() (io.ReadCloser, error) { return s.o.Arquivos.AbrirMidia(conta, m.ChatJID, m.ID, nome) }
+	}
+	f, err := s.abrir(ctx, conta, m, guardado)
 	if err != nil {
 		return transcritor.Resposta{}, err
 	}
@@ -353,11 +416,10 @@ func (s *Servico) transcrever(ctx context.Context, conta string, b *mensagens.Ba
 
 // abrir devolve o áudio: o que o get_media já guardou ou um download para um
 // temporário, que some do disco já aqui (o arquivo aberto continua legível).
-func (s *Servico) abrir(ctx context.Context, conta string, m mensagens.Mensagem) (*os.File, error) {
+func (s *Servico) abrir(ctx context.Context, conta string, m mensagens.Mensagem, guardado func() (io.ReadCloser, error)) (io.ReadCloser, error) {
 	md := m.Midia
-	if s.o.Arquivos != nil {
-		nome := arquivos.NomeDaMidia(md.Tipo, md.Arquivo, md.Mimetype)
-		if f, err := s.o.Arquivos.AbrirMidia(conta, m.ChatJID, m.ID, nome); err == nil {
+	if guardado != nil {
+		if f, err := guardado(); err == nil {
 			return f, nil
 		}
 	}

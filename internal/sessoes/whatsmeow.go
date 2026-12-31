@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -377,7 +376,7 @@ func (b baixavel) GetFileEncSHA256() []byte          { return b.m.FileEncSHA256 
 func (b baixavel) GetMediaType() whatsmeow.MediaType { return b.tipo }
 func (b baixavel) GetFileLength() uint64             { return b.m.Tamanho }
 
-func (w *clienteWA) BaixarMidia(ctx context.Context, m Midia, destino *os.File) error {
+func (w *clienteWA) BaixarMidia(ctx context.Context, m Midia, destino Destino) error {
 	tipo, ok := tiposWA[m.Tipo]
 	if !ok {
 		return fmt.Errorf("tipo de mídia sem download: %q", m.Tipo)

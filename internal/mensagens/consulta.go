@@ -116,62 +116,90 @@ func (b *Banco) Chat(ctx context.Context, jid string) (Chat, error) {
 
 const ordemRecentes = "c.last_message_time IS NULL, c.last_message_time DESC, c.jid"
 
+// chats escolhe as conversas antes de buscar a última mensagem de cada uma:
+// where e ordem só usam colunas de c.
 func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]Chat, error) {
 	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.last_message_time,
 			u.content, u.media_type, u.filename, u.sender, u.sender_name, u.is_from_me, s.name,
-			COALESCE(u.seconds, 0), COALESCE(t.estado, ''), COALESCE(t.texto, '')
-		FROM chats c
+			COALESCE(u.seconds, 0), COALESCE(t.estado, ''), COALESCE(t.texto, ''),
+			COALESCE(u.id, ''), u.caixa_texto, u.caixa_midia, t.caixa
+		FROM (SELECT * FROM chats c WHERE `+where+` ORDER BY `+ordem+` LIMIT ? OFFSET ?) c
 		LEFT JOIN messages u ON u.pk = (
 			SELECT pk FROM messages WHERE chat_jid = c.jid ORDER BY timestamp DESC, pk DESC LIMIT 1)
 		LEFT JOIN chats s ON s.jid = u.sender
 		LEFT JOIN transcricoes t ON t.message_pk = u.pk
-		WHERE `+where+`
-		ORDER BY `+ordem+`
-		LIMIT ? OFFSET ?`, args...)
+		ORDER BY `+ordem, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var lista []Chat
+	type linha struct {
+		c                                               Chat
+		ultima                                          sql.NullInt64
+		texto, tipo, arquivo, rem, nomeEnviado, nomeRem sql.NullString
+		deMim                                           sql.NullBool
+		segundos                                        uint32
+		estado                                          EstadoTranscricao
+		transcrito, idUltima                            string
+		cx                                              caixas
+	}
+	var linhas []linha
 	for rows.Next() {
-		var c Chat
-		var ultima sql.NullInt64
-		var texto, tipo, arquivo, rem, nomeEnviado, nomeChatRem sql.NullString
-		var deMim sql.NullBool
-		var segundos uint32
-		var estado EstadoTranscricao
-		var transcrito string
-		if err := rows.Scan(&c.JID, &c.Nome, &c.Arquivada, &ultima, &texto, &tipo, &arquivo,
-			&rem, &nomeEnviado, &deMim, &nomeChatRem, &segundos, &estado, &transcrito); err != nil {
+		var l linha
+		if err := rows.Scan(&l.c.JID, &l.c.Nome, &l.c.Arquivada, &l.ultima, &l.texto, &l.tipo, &l.arquivo,
+			&l.rem, &l.nomeEnviado, &l.deMim, &l.nomeRem, &l.segundos, &l.estado, &l.transcrito,
+			&l.idUltima, &l.cx.texto, &l.cx.midia, &l.cx.transcricao); err != nil {
 			return nil, err
 		}
-		c.UltimaEm = deUnix(ultima)
+		linhas = append(linhas, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	var lista []Chat
+	for _, l := range linhas {
+		c := l.c
+		if b.cifra != nil {
+			// Sem a chave a lista sai com os nomes e sem a prévia.
+			if b.leitor == nil {
+				l.texto.Valid = false
+			} else {
+				md := Midia{Arquivo: l.arquivo.String}
+				if err := b.abrirLinha(ctx, l.idUltima, l.cx, &l.texto.String, &md, &l.transcrito); err != nil {
+					return nil, err
+				}
+				l.arquivo.String = md.Arquivo
+			}
+		}
+		c.UltimaEm = deUnix(l.ultima)
 		c.Grupo = EhGrupo(c.JID)
 		if NomeProvisorio(c.Nome) {
 			c.Nome = NumeroLegivel(c.JID)
 		}
-		if texto.Valid {
+		if l.texto.Valid {
 			var md *Midia
-			if tipo.String != "" {
-				md = &Midia{Tipo: tipo.String, Arquivo: arquivo.String, Segundos: segundos}
+			if l.tipo.String != "" {
+				md = &Midia{Tipo: l.tipo.String, Arquivo: l.arquivo.String, Segundos: l.segundos}
 			}
-			m := Mensagem{ChatJID: c.JID, Remetente: rem.String, NomeEnviado: nomeEnviado.String,
-				DeMim: deMim.Bool, Texto: texto.String, Midia: md, Transcricao: novaTranscricao(estado, transcrito)}
+			m := Mensagem{ChatJID: c.JID, Remetente: l.rem.String, NomeEnviado: l.nomeEnviado.String,
+				DeMim: l.deMim.Bool, Texto: l.texto.String, Midia: md, Transcricao: novaTranscricao(l.estado, l.transcrito)}
 			c.Previa = Corpo(m, 0)
 			if m.DeMim || c.Grupo {
-				c.PreviaAutor = nomeRemetente(m, nomeChatRem.String)
+				c.PreviaAutor = nomeRemetente(m, l.nomeRem.String)
 			}
 		}
 		lista = append(lista, c)
 	}
-	return lista, rows.Err()
+	return lista, nil
 }
 
 const selecaoMensagem = `SELECT m.id, m.chat_jid, m.sender, COALESCE(m.sender_name, ''), m.content, m.timestamp,
 		m.is_from_me, m.via_api, m.media_type, m.filename, m.mimetype, m.url, m.direct_path,
 		m.media_key, m.file_sha256, m.file_enc_sha256, m.file_length,
 		m.voice, m.seconds, COALESCE(t.estado, ''), COALESCE(t.texto, ''),
-		COALESCE(c.name, ''), COALESCE(s.name, '')
+		COALESCE(c.name, ''), COALESCE(s.name, ''),
+		m.caixa_texto, m.caixa_midia, t.caixa
 	FROM messages m
 	JOIN chats c ON c.jid = m.chat_jid
 	LEFT JOIN chats s ON s.jid = m.sender
@@ -216,6 +244,9 @@ func (b *Banco) Buscar(ctx context.Context, texto string, f FiltroMensagens) ([]
 		return nil, ErrBuscaVazia
 	}
 	where, args := filtroSQL(f)
+	if b.cifra != nil {
+		return b.buscarCifrado(ctx, texto, where, args, f)
+	}
 	args = append([]any{q, q}, args...)
 	args = append(args, limite(f.Limite, 20), max(f.Deslocamento, 0))
 	return b.mensagens(ctx, selecaoMensagem+`
@@ -267,34 +298,50 @@ func (b *Banco) mensagens(ctx context.Context, q string, args ...any) ([]Mensage
 		return nil, err
 	}
 	defer rows.Close()
-	var lista []Mensagem
+	type linha struct {
+		m          Mensagem
+		md         Midia
+		em         int64
+		nomeRem    string
+		estado     EstadoTranscricao
+		transcrito string
+		cx         caixas
+	}
+	var linhas []linha
 	for rows.Next() {
-		var m Mensagem
-		var md Midia
-		var em int64
-		var nomeChatRemetente string
-		var estado EstadoTranscricao
-		var transcrito string
-		if err := rows.Scan(&m.ID, &m.ChatJID, &m.Remetente, &m.NomeEnviado, &m.Texto, &em,
+		var l linha
+		m, md := &l.m, &l.md
+		if err := rows.Scan(&m.ID, &m.ChatJID, &m.Remetente, &m.NomeEnviado, &m.Texto, &l.em,
 			&m.DeMim, &m.ViaAPI, &md.Tipo, &md.Arquivo, &md.Mimetype, &md.URL, &md.DirectPath,
 			&md.MediaKey, &md.FileSHA256, &md.FileEncSHA256, &md.Tamanho,
-			&md.Voz, &md.Segundos, &estado, &transcrito, &m.ChatNome, &nomeChatRemetente); err != nil {
+			&md.Voz, &md.Segundos, &l.estado, &l.transcrito, &m.ChatNome, &l.nomeRem,
+			&l.cx.texto, &l.cx.midia, &l.cx.transcricao); err != nil {
 			return nil, err
 		}
-		m.Em = time.Unix(em, 0)
-		if md.Tipo != "" {
-			m.Midia = &md
+		linhas = append(linhas, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	var lista []Mensagem
+	for i := range linhas {
+		l := &linhas[i]
+		m := l.m
+		if err := b.abrirLinha(ctx, m.ID, l.cx, &m.Texto, &l.md, &l.transcrito); err != nil {
+			return nil, err
 		}
-		m.Transcricao = novaTranscricao(estado, transcrito)
+		m.Em = time.Unix(l.em, 0)
+		if l.md.Tipo != "" {
+			m.Midia = &l.md
+		}
+		m.Transcricao = novaTranscricao(l.estado, l.transcrito)
 		m.ChatGrupo = EhGrupo(m.ChatJID)
 		if NomeProvisorio(m.ChatNome) {
 			m.ChatNome = NumeroLegivel(m.ChatJID)
 		}
-		m.RemetenteNome = nomeRemetente(m, nomeChatRemetente)
+		m.RemetenteNome = nomeRemetente(m, l.nomeRem)
 		lista = append(lista, m)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	// Consultas vêm da mais nova para a mais antiga; a saída é cronológica.
 	for i, j := 0, len(lista)-1; i < j; i, j = i+1, j-1 {

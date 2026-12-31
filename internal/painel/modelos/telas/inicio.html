@@ -17,7 +17,7 @@
 
 <section class="cartao cartao-lista" aria-labelledby="mais-ativas">
 <div class="cartao-topo">{{template "titulo-cartao" (dict "Titulo" "Mais ativas hoje" "Id" "mais-ativas")}}</div>
-{{range .MaisAtivas}}{{template "linha" (dict "Titulo" .Nome "Lateral" .Total "Href" .Href)}}
+{{range .MaisAtivas}}{{template "linha" (dict "Titulo" .Nome "Lateral" .Total)}}
 {{else}}{{template "vazio" (dict
   "Compacto" true
   "Icone" "mensagens"

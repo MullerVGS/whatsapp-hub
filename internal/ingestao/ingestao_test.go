@@ -16,6 +16,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -43,6 +44,7 @@ type ambiente struct {
 	falsos *sessoes.Falsos
 	g      *sessoes.Gerente
 	bancos *mensagens.Bancos
+	chaves *cifrateste.Chaves
 	ing    *ingestao.Ingestor
 	reg    *registroTeste
 }
@@ -81,6 +83,7 @@ func subir(t *testing.T) *ambiente {
 	g.BackoffMin, g.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
 	bancos := mensagens.NovosBancos(store.Pasta)
+	chaves := cifrateste.Cifrar(t, store, bancos)
 	ing := ingestao.Novo(bancos, nil)
 	reg := &registroTeste{}
 	ing.Registro = reg
@@ -94,7 +97,7 @@ func subir(t *testing.T) *ambiente {
 		bancos.Fechar()
 		store.Fechar()
 	})
-	return &ambiente{store: store, falsos: falsos, g: g, bancos: bancos, ing: ing, reg: reg}
+	return &ambiente{store: store, falsos: falsos, g: g, bancos: bancos, ing: ing, reg: reg, chaves: chaves}
 }
 
 // conta cria a conta, pareia pelo falso e devolve o ID, o cliente e o banco.
@@ -116,8 +119,11 @@ func (a *ambiente) conta(t *testing.T, email string) (string, *sessoes.Falso, *m
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c.ID, f, b
+	return c.ID, f, a.chaves.Banco(c.ID, b)
 }
+
+// A ingestão grava o mesmo com a conta cifrada.
+func TestTudoComContasCifradas(t *testing.T) { cifrateste.Repetir(t) }
 
 func texto(id string, chat, remetente types.JID, deMim bool, push, txt string, em time.Time) *events.Message {
 	return &events.Message{

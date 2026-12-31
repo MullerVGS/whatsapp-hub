@@ -34,7 +34,7 @@ Sem o transcritor, os áudios esperam na fila e o resto funciona. Falhou três v
 
 ## Chave da conta
 
-Cada conta tem um par de chaves X25519, base para guardar o conteúdo cifrado e abri-lo só na chamada de um agente. **As mensagens ainda não são cifradas**: esta parte só cria a chave e a leva pelo OAuth.
+Cada conta tem um par de chaves X25519, com que o conteúdo é guardado cifrado e só abre na chamada de um agente (ver "Conteúdo cifrado").
 
 - A pública fica no `hub.db`. A privada só existe no disco trancada: uma cópia em cada token OAuth vigente, que só o token cru abre (o hub guarda apenas o hash dele), e uma selada para a pessoa dona da conta.
 - A pessoa reabre a conta entrando no provedor de login (OIDC), que guarda um par de chaves para ela: entrega a pública a pedido do hub (`person_key_endpoint`, no documento de descoberta) e a privada só no `id_token` (`person_key`), depois do login.
@@ -47,6 +47,21 @@ Cada conta tem um par de chaves X25519, base para guardar o conteúdo cifrado e 
 | --- | --- |
 | `OIDC_ISSUER` | Emissor do provedor, em https. As três vazias deixam as contas sem chave; preenchidas pela metade, o serviço não sobe. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Cadastro do hub no provedor, com volta em `<PUBLIC_URL>/login/retorno`. |
+
+## Conteúdo cifrado
+
+Numa conta cifrada, o hub grava com a chave pública e não consegue reler. O conteúdo só abre enquanto um agente autorizado chama uma ferramenta, com a chave que vem no token dele. As respostas são as mesmas de uma conta aberta.
+
+| Trancado | Aberto |
+| --- | --- |
+| Texto das mensagens e das transcrições, e o índice de busca | Nomes de contatos e grupos, números, horários, contagens |
+| Nome, endereço de download e chave das mídias | Tipo e tamanho das mídias |
+| Arquivos de `midia/` e `uploads/`, com o nome | `sessão.db`, que o hub usa 24 h por dia |
+
+- **Não protege** de quem controla o servidor enquanto ele roda: a mensagem passa aberta pela memória ao chegar e durante a chamada, e a `sessão.db` permite receber as próximas.
+- O painel não mostra conversas: abre só com o login, que não é a chave.
+- Depois de um reinício, um áudio que esperava transcrição só volta quando um agente pede (`get_media`), e quem reconecta ao `/stream` perde os eventos do intervalo.
+- **Uma conta que já tem mensagens continua aberta**: ainda não há conversão do histórico, e nenhuma conta nova nasce cifrada em produção.
 
 ## Backup e restauração
 
@@ -102,7 +117,7 @@ restaurar "rm -f /data/hub.db* /data/contas/*/*.db* && cp -R /restaurar/. /data/
 docker compose up -d hub
 ```
 
-Depois de subir, confira no painel que a conta aparece conectada e com as mensagens. Mensagens que chegaram entre o backup e a restauração voltam só se o WhatsApp as reentregar; restaurar `sessão.db` antiga pode exigir parear de novo se o celular tiver renovado as chaves no meio tempo. Restaurar o `hub.db` volta os tokens OAuth à data do backup: agentes conectados depois dela precisam autorizar de novo.
+Depois de subir, confira no painel que a conta aparece conectada e com o histórico, e leia uma conversa por um agente. Mensagens que chegaram entre o backup e a restauração voltam só se o WhatsApp as reentregar; restaurar `sessão.db` antiga pode exigir parear de novo se o celular tiver renovado as chaves no meio tempo. Restaurar o `hub.db` volta os tokens OAuth à data do backup: agentes conectados depois dela precisam autorizar de novo.
 
 ## Channel do Claude Code
 

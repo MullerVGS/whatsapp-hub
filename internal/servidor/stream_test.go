@@ -22,6 +22,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 
 	"github.com/MullerVGS/whatsapp-hub/internal/channel"
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
@@ -56,6 +57,7 @@ func subirHubComStream(t *testing.T, ping time.Duration) *hub {
 	g.BackoffMin, g.BackoffMax = 10*time.Millisecond, 50*time.Millisecond
 	g.EsperaConexao, g.EsperaCodigo, g.VerificarACada = time.Second, time.Second, 20*time.Millisecond
 	bancos := mensagens.NovosBancos(store.Pasta)
+	chaves := cifrateste.Cifrar(t, store, bancos)
 	log := registro.Novo(bancos, registro.Opcoes{})
 	ing := ingestao.Novo(bancos, nil)
 	ing.Registro = log
@@ -68,7 +70,7 @@ func subirHubComStream(t *testing.T, ping time.Duration) *hub {
 		srv: httptest.NewServer(servidor.Novo(servidor.Opcoes{
 			Contas: store, Gerente: g, Mensagens: bancos, Eventos: log, Stream: tokens, PingStream: ping,
 		})),
-		dataDir: dir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing,
+		dataDir: dir, store: store, falsos: falsos, gerente: g, bancos: bancos, ing: ing, chaves: chaves,
 	}
 	t.Cleanup(h.parar)
 	return h
@@ -301,8 +303,7 @@ func TestStreamSemLastEventIDSoNovosEComRetomada(t *testing.T) {
 	f.Emitir(evTexto("B1", jOutro, jBruno, false, "Bruno", "fora", time.Now()))
 	f.Emitir(evTexto("A4", jTarefas, jBruno, false, "Bruno", "quatro", time.Now()))
 	esperar(t, "A4 no log", func() bool {
-		b, _ := h.bancos.Da(h.contaID(t, "a@x.com"))
-		_, err := b.Mensagem(context.Background(), jTarefas.String(), "A4")
+		_, err := h.banco(t, "a@x.com").Mensagem(context.Background(), jTarefas.String(), "A4")
 		return err == nil
 	})
 
@@ -584,6 +585,8 @@ func TestChannelPontaAPontaComOStream(t *testing.T) {
 		t.Fatalf("initialize: %+v", r)
 	}
 	mandar(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	// Sem Last-Event-ID, o stream só manda o que chega depois da conexão.
+	esperar(t, "o stream conectar", func() bool { return strings.Contains(stderr.String(), "stream conectado") })
 
 	// O channel conecta (o painel mostra "em uso agora") e só depois a mensagem chega.
 	esperar(t, "o channel conectar", func() bool {

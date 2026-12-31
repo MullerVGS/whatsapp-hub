@@ -5,8 +5,6 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +18,9 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -65,10 +65,6 @@ func (h *hub) pagina(t *testing.T, caminho, email string) string {
 	return html.UnescapeString(corpo)
 }
 
-func conversaURL(jid types.JID) string {
-	return "/mensagens/conversa?jid=" + url.QueryEscape(jid.String())
-}
-
 func deve(t *testing.T, corpo string, trechos ...string) {
 	t.Helper()
 	for _, tr := range trechos {
@@ -90,43 +86,66 @@ func naoDeve(t *testing.T, corpo string, trechos ...string) {
 	}
 }
 
-// bolha devolve o <li> da mensagem com o ID.
-func bolha(t *testing.T, corpo, id string) string {
+// conversa são as mensagens de um chat como o agente as lê.
+func (h *hub) conversa(t *testing.T, email string, chat types.JID) map[string]mensagens.Mensagem {
 	t.Helper()
-	m := regexp.MustCompile(`(?s)<li class="msg[^"]*">\s*<details id="m-` + regexp.QuoteMeta(id) + `".*?</li>`).FindString(corpo)
-	if m == "" {
-		t.Fatalf("mensagem %s não está na conversa:\n%s", id, corpo)
+	l, err := h.banco(t, email).Mensagens(context.Background(), mensagens.FiltroMensagens{ChatJID: chat.String(), Limite: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]mensagens.Mensagem{}
+	for _, x := range l {
+		m[x.ID] = x
 	}
 	return m
 }
 
-func TestMensagensAoVivoNaListaENaConversa(t *testing.T) {
+func (h *hub) banco(t *testing.T, email string) *mensagens.Banco {
+	t.Helper()
+	id := h.contaID(t, email)
+	b, err := h.bancos.Da(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h.chaves.Banco(id, b)
+}
+
+// chats são as conversas da conta, da mais recente à mais antiga.
+func (h *hub) chats(t *testing.T, email string, f mensagens.FiltroChats) []mensagens.Chat {
+	t.Helper()
+	l, err := h.banco(t, email).ListarChats(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func jids(l []mensagens.Chat) string {
+	var s []string
+	for _, c := range l {
+		s = append(s, c.JID)
+	}
+	return strings.Join(s, " ")
+}
+
+func TestMensagensAoVivoEntramNaConversa(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	f := h.pareada(t, "dono@x.com")
 	f.DefinirContato(jBruno, types.ContactInfo{FullName: "Bruno Arruda"})
-
 	f.Emitir(evTexto("A1", jBruno, jBruno, false, "Bruno", "Favor olhar e incrementar", tBase))
 	f.Emitir(evTexto("A2", jBruno, jEu, true, "", "Boa noite,\nBruno", tBase.Add(6*time.Hour+27*time.Minute)))
 
-	lista := h.pagina(t, "/mensagens", "dono@x.com")
-	deve(t, lista, "Bruno Arruda", "Eu: Boa noite,", `href="`+conversaURL(jBruno)+`#fim"`, `aria-current="page">Todas</a>`)
-
-	conv := h.pagina(t, conversaURL(jBruno), "dono@x.com")
-	deve(t, conv, "<h1>Bruno Arruda</h1>", "individual", "Terça, 15 de dezembro", "Quarta, 16 de dezembro",
-		"Só leitura. Toque numa mensagem para copiar o ID.")
-	recebida, enviada := bolha(t, conv, "A1"), bolha(t, conv, "A2")
-	deve(t, recebida, `class="msg msg-outro"`, "Favor olhar e incrementar", ">18:30<", `data-copiar="A1"`)
-	deve(t, enviada, `class="msg msg-eu"`, "Boa noite,\nBruno", ">00:57<", `data-copiar="A2"`)
-	naoDeve(t, conv, "enviado por agente", `class="msg-autor"`)
-	if strings.Index(conv, `id="m-A1"`) > strings.Index(conv, `id="m-A2"`) {
-		t.Error("conversa fora da ordem cronológica")
+	l := h.chats(t, "dono@x.com", mensagens.FiltroChats{})
+	if len(l) != 1 || l[0].Nome != "Bruno Arruda" || l[0].PreviaAutor != "Eu" || !strings.HasPrefix(l[0].Previa, "Boa noite,") {
+		t.Fatalf("chats: %+v", l)
 	}
-	if strings.Index(conv, "Terça, 15") > strings.Index(conv, `id="m-A1"`) || strings.Index(conv, "Quarta, 16") > strings.Index(conv, `id="m-A2"`) {
-		t.Error("separador de dia fora do lugar")
+	c := h.conversa(t, "dono@x.com", jBruno)
+	if a := c["A1"]; a.Texto != "Favor olhar e incrementar" || a.DeMim || a.RemetenteNome != "Bruno Arruda" || !a.Em.Equal(tBase) {
+		t.Errorf("recebida: %+v", a)
 	}
-	// A conversa não tem a barra de baixo, tem o voltar.
-	deve(t, conv, `aria-label="Voltar para Mensagens"`)
-	naoDeve(t, conv, `<nav class="barra"`)
+	if a := c["A2"]; a.Texto != "Boa noite,\nBruno" || !a.DeMim || a.ViaAPI {
+		t.Errorf("enviada: %+v", a)
+	}
 }
 
 func TestEnviadaPorAgenteMarcada(t *testing.T) {
@@ -134,16 +153,12 @@ func TestEnviadaPorAgenteMarcada(t *testing.T) {
 	f := h.pareada(t, "dono@x.com")
 	f.Emitir(evTexto("V1", jBruno, jEu, true, "", "mandada pela API", tBase))
 	f.Emitir(evTexto("V2", jBruno, jEu, true, "", "mandada do celular", tBase.Add(time.Minute)))
-	b, err := h.bancos.Da(h.contaID(t, "dono@x.com"))
-	if err != nil {
+	if err := h.banco(t, "dono@x.com").MarcarViaAPI(context.Background(), jBruno.String(), "V1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.MarcarViaAPI(context.Background(), jBruno.String(), "V1"); err != nil {
-		t.Fatal(err)
+	if c := h.conversa(t, "dono@x.com", jBruno); !c["V1"].ViaAPI || c["V2"].ViaAPI {
+		t.Errorf("via API: %+v", c)
 	}
-	conv := h.pagina(t, conversaURL(jBruno), "dono@x.com")
-	deve(t, bolha(t, conv, "V1"), "msg-agente", "enviado por agente")
-	naoDeve(t, bolha(t, conv, "V2"), "msg-agente", "enviado por agente")
 }
 
 func TestGrupoDoHistoricoComParticipante(t *testing.T) {
@@ -174,18 +189,19 @@ func TestGrupoDoHistoricoComParticipante(t *testing.T) {
 		}},
 	}})
 
-	lista := h.pagina(t, "/mensagens?filtro=grupos", "dono@x.com")
-	deve(t, lista, "Família", "(grupo)", "avatar-grupo", "Eu: já vou")
-	naoDeve(t, h.pagina(t, "/mensagens?filtro=diretas", "dono@x.com"), "Família")
-
-	conv := h.pagina(t, conversaURL(jFamilia), "dono@x.com")
-	deve(t, conv, "<h1>Família</h1>", "grupo")
-	deve(t, bolha(t, conv, "G1"), `<span class="msg-autor">Maria da Agenda</span>`, "bom dia")
-	deve(t, bolha(t, conv, "G2"), `<span class="msg-autor">Bruno</span>`, "cadê vocês?")
-	naoDeve(t, bolha(t, conv, "G3"), "msg-autor")
+	if l := h.chats(t, "dono@x.com", mensagens.FiltroChats{Tipo: "grupo"}); len(l) != 1 || l[0].Nome != "Família" || l[0].Previa != "já vou" || l[0].PreviaAutor != "Eu" {
+		t.Errorf("grupos: %+v", l)
+	}
+	if l := h.chats(t, "dono@x.com", mensagens.FiltroChats{Tipo: "individual"}); strings.Contains(jids(l), jFamilia.String()) {
+		t.Errorf("grupo entre as individuais: %+v", l)
+	}
+	c := h.conversa(t, "dono@x.com", jFamilia)
+	if c["G1"].RemetenteNome != "Maria da Agenda" || c["G1"].Texto != "bom dia" || c["G2"].RemetenteNome != "Bruno" || c["G2"].Texto != "cadê vocês?" || !c["G3"].DeMim {
+		t.Errorf("histórico: %+v", c)
+	}
 }
 
-func TestLIDNoPainelPeloTelefone(t *testing.T) {
+func TestLIDEntraPeloTelefone(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	f := h.pareada(t, "dono@x.com")
 	f.MapearLID(jBrunoLID, jBruno)
@@ -197,104 +213,54 @@ func TestLIDNoPainelPeloTelefone(t *testing.T) {
 	sem := types.NewJID("333333333333333", types.HiddenUserServer)
 	f.Emitir(evTexto("L3", sem, sem, false, "Zé", "sem mapa nenhum", tBase))
 
-	lista := h.pagina(t, "/mensagens", "dono@x.com")
-	deve(t, lista, conversaURL(jBruno), conversaURL(jMaria), "Maria Push", "Zé")
-	naoDeve(t, lista, conversaURL(jBrunoLID), conversaURL(jMariaLID))
-	deve(t, h.pagina(t, conversaURL(jBruno), "dono@x.com"), "pelo mapa")
-	if st, _ := h.req(t, "GET", conversaURL(jBrunoLID), "dono@x.com", nil, nil); st != http.StatusNotFound {
-		t.Errorf("conversa pelo LID mapeado = %d, quero 404", st)
+	l := jids(h.chats(t, "dono@x.com", mensagens.FiltroChats{}))
+	deve(t, l, jBruno.String(), jMaria.String(), sem.String())
+	naoDeve(t, l, jBrunoLID.String(), jMariaLID.String())
+	if c := h.conversa(t, "dono@x.com", jBruno); c["L1"].Texto != "pelo mapa" {
+		t.Errorf("pelo mapa: %+v", c)
 	}
 
-	// O mapa do terceiro chega; a reconexão reconcilia e a lista passa a mostrar o telefone.
+	// O mapa do terceiro chega; a reconexão reconcilia e a conversa passa ao telefone.
 	tel := types.NewJID("5527900000003", types.DefaultUserServer)
 	f.MapearLID(sem, tel)
 	f.Cair()
-	limite := time.Now().Add(5 * time.Second)
-	for !strings.Contains(h.pagina(t, "/mensagens", "dono@x.com"), conversaURL(tel)) {
-		if time.Now().After(limite) {
-			t.Fatal("a lista não passou a mostrar o telefone depois da reconciliação")
-		}
-		time.Sleep(20 * time.Millisecond)
+	esperar(t, "a reconciliação", func() bool {
+		return strings.Contains(jids(h.chats(t, "dono@x.com", mensagens.FiltroChats{})), tel.String())
+	})
+	if c := h.conversa(t, "dono@x.com", tel); c["L3"].Texto != "sem mapa nenhum" || c["L3"].ChatNome != "Zé" {
+		t.Errorf("reconciliada: %+v", c)
 	}
-	deve(t, h.pagina(t, conversaURL(tel), "dono@x.com"), "<h1>Zé</h1>", "sem mapa nenhum")
 }
 
 func TestArquivadasSoNoFiltro(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	f := h.pareada(t, "dono@x.com")
-	f.DefinirContato(jBruno, types.ContactInfo{FullName: "Bruno Arruda"})
-	f.DefinirContato(jMaria, types.ContactInfo{FullName: "Maria Ribeiro"})
 	f.Emitir(evTexto("R1", jBruno, jBruno, false, "", "oi", tBase))
 	f.Emitir(evTexto("R2", jMaria, jMaria, false, "", "oi", tBase))
 	f.Emitir(&events.Archive{JID: jBruno, Action: &waSyncAction.ArchiveChatAction{Archived: proto.Bool(true)}})
-
-	todas := h.pagina(t, "/mensagens", "dono@x.com")
-	deve(t, todas, "Maria Ribeiro")
-	naoDeve(t, todas, "Bruno Arruda")
-	arq := h.pagina(t, "/mensagens?filtro=arquivadas", "dono@x.com")
-	deve(t, arq, "Bruno Arruda", `aria-current="page">Arquivadas</a>`)
-	naoDeve(t, arq, "Maria Ribeiro")
-	deve(t, h.pagina(t, conversaURL(jBruno), "dono@x.com"), "individual · arquivada")
-
-	f.Emitir(&events.Archive{JID: jMaria, Action: &waSyncAction.ArchiveChatAction{Archived: proto.Bool(true)}})
-	deve(t, h.pagina(t, "/mensagens", "dono@x.com"), "Todas as conversas estão arquivadas.")
-	deve(t, h.pagina(t, "/mensagens?filtro=grupos", "dono@x.com"), "Nenhum grupo fora das arquivadas.")
-}
-
-func TestBuscaSemAcentoLevaAConversa(t *testing.T) {
-	h := subirHub(t, t.TempDir())
-	f := h.pareada(t, "dono@x.com")
-	f.DefinirContato(jBruno, types.ContactInfo{FullName: "Bruno Arruda"})
-	f.Emitir(evTexto("B1", jBruno, jBruno, false, "", "Reunião amanhã no CAFÉ", tBase))
-	f.Emitir(evTexto("B2", jMaria, jMaria, false, "Maria", "nada a ver", tBase.Add(time.Minute)))
-
-	res := h.pagina(t, "/mensagens?q=reuniao+cafe", "dono@x.com")
-	deve(t, res, "Bruno Arruda", "Reunião amanhã no CAFÉ", "1 mensagem")
-	naoDeve(t, res, "nada a ver")
-	href := regexp.MustCompile(`<a class="conversa-item" href="([^"]+)"`).FindStringSubmatch(res)
-	if href == nil || !strings.Contains(href[1], "msg=B1") {
-		t.Fatalf("resultado sem link para a mensagem: %v", href)
+	if l := jids(h.chats(t, "dono@x.com", mensagens.FiltroChats{OcultarArquivadas: true})); l != jMaria.String() {
+		t.Errorf("fora das arquivadas: %s", l)
 	}
-	conv := h.pagina(t, href[1], "dono@x.com")
-	deve(t, bolha(t, conv, "B1"), "open data-destaque")
-
-	// Busca dentro de uma conversa, pelo botão do topo.
-	deve(t, h.pagina(t, "/mensagens?chat="+url.QueryEscape(jBruno.String()), "dono@x.com"), "Buscar em Bruno Arruda", "Digite uma palavra")
-	deve(t, h.pagina(t, "/mensagens?chat="+url.QueryEscape(jMaria.String())+"&q=cafe", "dono@x.com"), "Nada encontrado para “cafe”")
+	if l := jids(h.chats(t, "dono@x.com", mensagens.FiltroChats{SoArquivadas: true})); l != jBruno.String() {
+		t.Errorf("arquivadas: %s", l)
+	}
 }
 
-func TestDuasContasNoPainel(t *testing.T) {
+func TestDuasContasSeparadas(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	fa := h.pareada(t, "a@x.com")
 	fb := h.pareada(t, "b@x.com")
-	fa.Emitir(evTexto("X1", jBruno, jBruno, false, "Bruno", "segredo do Arthur", tBase))
+	fa.Emitir(evTexto("X1", jBruno, jBruno, false, "Bruno", "segredo do A", tBase))
 	fa.Emitir(evTexto("X2", jFamilia, jBruno, false, "Bruno", "grupo só do A", tBase))
-	fb.Emitir(evTexto("Y1", jBruno, jBruno, false, "Bruno", "assunto do Francisco", tBase))
-
-	listaB := h.pagina(t, "/mensagens", "b@x.com")
-	deve(t, listaB, "assunto do Francisco")
-	naoDeve(t, listaB, "segredo", "grupo só do A")
-	naoDeve(t, h.pagina(t, conversaURL(jBruno), "b@x.com"), "segredo")
-	deve(t, h.pagina(t, "/mensagens?q=segredo", "b@x.com"), "Nada encontrado")
-	if st, corpo := h.req(t, "GET", conversaURL(jFamilia), "b@x.com", nil, nil); st != http.StatusNotFound || strings.Contains(corpo, "grupo só do A") {
-		t.Errorf("B abriu o grupo do A: %d", st)
+	fb.Emitir(evTexto("Y1", jBruno, jBruno, false, "Bruno", "assunto do B", tBase))
+	if l := jids(h.chats(t, "b@x.com", mensagens.FiltroChats{})); l != jBruno.String() {
+		t.Errorf("chats de B: %s", l)
 	}
-	deve(t, h.pagina(t, conversaURL(jFamilia), "a@x.com"), "grupo só do A")
-}
-
-func TestMensagensVaziasDizemQueNaoHaDados(t *testing.T) {
-	h := subirHub(t, t.TempDir())
-	deve(t, h.pagina(t, "/mensagens", "novo@x.com"), "Ainda não há conversas", "Parear número")
-	h.pareada(t, "novo@x.com")
-	pareado := h.pagina(t, "/mensagens", "novo@x.com")
-	deve(t, pareado, "Ainda não há conversas", "O número está pareado")
-	naoDeve(t, pareado, "Parear número", `class="pilulas"`)
-	deve(t, h.pagina(t, "/mensagens?q=qualquer", "novo@x.com"), "Nada encontrado para “qualquer”")
-	if st, corpo := h.req(t, "GET", "/mensagens/conversa?jid=nada", "novo@x.com", nil, nil); st != http.StatusNotFound || !strings.Contains(corpo, "Conversa não encontrada") {
-		t.Errorf("conversa inexistente = %d", st)
+	if c := h.conversa(t, "b@x.com", jBruno); len(c) != 1 || c["Y1"].Texto != "assunto do B" {
+		t.Errorf("conversa de B: %+v", c)
 	}
-	if st, _ := h.req(t, "GET", "/mensagens/conversa?jid=nada", "", nil, nil); st != http.StatusUnauthorized {
-		t.Errorf("conversa sem login = %d", st)
+	if r, err := h.banco(t, "b@x.com").Buscar(context.Background(), "segredo", mensagens.FiltroMensagens{}); err != nil || len(r) != 0 {
+		t.Errorf("B achou mensagem de A: %+v %v", r, err)
 	}
 }
 
@@ -310,6 +276,9 @@ func TestServidorSozinhoLigaAIngestao(t *testing.T) {
 	t.Cleanup(srv.Close)
 	h := &hub{srv: srv, store: store, falsos: falsos, parado: true}
 	h.parear(t, "dono@x.com")
-	h.falsos.Da(h.contaID(t, "dono@x.com")).Emitir(evTexto("S1", jBruno, jBruno, false, "Bruno", "chegou", tBase))
-	deve(t, h.pagina(t, "/mensagens", "dono@x.com"), "Bruno", "chegou")
+	h.falsos.Da(h.contaID(t, "dono@x.com")).Emitir(evTexto("S1", jBruno, jBruno, false, "Bruno", "chegou", time.Now()))
+	deve(t, h.pagina(t, "/", "dono@x.com"), "Mais ativas hoje", "Bruno")
 }
+
+// O servidor inteiro com as contas cifradas.
+func TestTudoComContasCifradas(t *testing.T) { cifrateste.Repetir(t) }

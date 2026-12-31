@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
 
@@ -18,13 +18,15 @@ import (
 // URL e Caminho. Nome é o nome pedido (opcional).
 type Fonte struct {
 	Base64, URL, Caminho, Nome string
+	// Chave é a da conta (Banco.Chave).
+	Chave mensagens.Chave
 }
 
 // Arquivo é um arquivo pronto para enviar.
 type Arquivo struct {
-	dados      []byte // base64: já na memória
-	caminho    string // URL e caminho: lido do disco em streaming
-	temporario bool   // baixado de URL: apagado em Fechar
+	dados      []byte   // base64: já na memória
+	disco      Guardado // URL e caminho: lido do disco em streaming
+	temporario bool     // baixado de URL: apagado em Fechar
 
 	Tamanho int64
 	Nome    string
@@ -56,35 +58,36 @@ func (s *Servico) Abrir(ctx context.Context, conta string, f Fonte) (*Arquivo, e
 		a.dados, a.Tamanho = dados, int64(len(dados))
 		inicio = dados[:min(len(dados), tamanhoInicio)]
 	case strings.TrimSpace(f.URL) != "":
-		b, err := s.baixarURL(ctx, conta, strings.TrimSpace(f.URL))
+		b, err := s.baixarURL(ctx, conta, f.Chave, strings.TrimSpace(f.URL))
 		if err != nil {
 			return nil, err
 		}
-		a.caminho, a.temporario, sugerido, tipoURL = b.caminho, true, b.nome, b.tipo
+		a.disco = Guardado{abs: b.caminho, chave: b.chave, Tamanho: b.tamanho}
+		a.temporario, sugerido, tipoURL = true, b.nome, b.tipo
 	default:
-		abs, rel, info, err := s.NoStore(conta, f.Caminho)
+		abs, rel, _, err := s.NoStore(conta, f.Caminho)
 		if err != nil {
 			return nil, err
 		}
-		if info.Size() > s.o.MaxArquivo {
+		if a.disco, err = guardado(abs, rel, f.Chave); err != nil {
+			return nil, errNaoExiste
+		}
+		if a.disco.Tamanho > s.o.MaxArquivo {
 			return nil, fmt.Errorf("arquivo maior que %s, o limite do WhatsApp", limiteTexto(s.o.MaxArquivo))
 		}
-		a.caminho = abs
 		// A mídia baixada fica como <id da mensagem>_<nome>; upload fica com o nome.
 		sugerido = filepath.Base(abs)
-		if strings.HasPrefix(rel, PastaMidia+"/") {
+		if a.disco.Nome != "" {
+			sugerido = a.disco.Nome
+		} else if strings.HasPrefix(rel, PastaMidia+"/") {
 			if _, depois, ok := strings.Cut(sugerido, "_"); ok {
 				sugerido = depois
 			}
 		}
 	}
-	if a.caminho != "" {
-		info, err := os.Stat(a.caminho)
-		if err != nil {
-			a.Fechar()
-			return nil, errNaoExiste
-		}
-		a.Tamanho = info.Size()
+	if a.disco.abs != "" {
+		a.Tamanho = a.disco.Tamanho
+		var err error
 		if inicio, err = a.ler(tamanhoInicio); err != nil {
 			a.Fechar()
 			return nil, errNaoExiste
@@ -144,7 +147,7 @@ func (a *Arquivo) ler(n int64) ([]byte, error) {
 	if a.dados != nil {
 		return a.dados[:min(int64(len(a.dados)), n)], nil
 	}
-	f, err := os.Open(a.caminho)
+	f, err := a.disco.Abrir()
 	if err != nil {
 		return nil, err
 	}
@@ -156,13 +159,13 @@ func (a *Arquivo) abrir() (io.ReadCloser, error) {
 	if a.dados != nil {
 		return io.NopCloser(bytes.NewReader(a.dados)), nil
 	}
-	return os.Open(a.caminho)
+	return a.disco.Abrir()
 }
 
 // Fechar apaga o arquivo baixado de URL.
 func (a *Arquivo) Fechar() {
-	if a.temporario && a.caminho != "" {
-		apagar(a.caminho)
+	if a.temporario && a.disco.abs != "" {
+		apagar(a.disco.abs)
 	}
 }
 

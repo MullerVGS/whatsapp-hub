@@ -73,7 +73,7 @@ type Cliente interface {
 	EnviarMidia(ctx context.Context, para types.JID, m MidiaEnvio) (Enviada, Midia, error)
 	// BaixarMidia baixa e decifra a mídia de uma mensagem direto no arquivo
 	// destino, sem passar o arquivo inteiro pela memória.
-	BaixarMidia(ctx context.Context, m Midia, destino *os.File) error
+	BaixarMidia(ctx context.Context, m Midia, destino Destino) error
 }
 
 // Midia é o que o WhatsApp precisa para baixar a mídia de uma mensagem (os
@@ -196,4 +196,16 @@ func NormalizarTelefone(s string) (string, error) {
 // limite de contatos novos, aviso de que a conta está perto de ser barrada.
 func Erro463(err error) bool {
 	return errors.Is(err, whatsmeow.ErrServerReturnedError) && strings.HasSuffix(err.Error(), " 463")
+}
+
+// Destino é onde BaixarMidia escreve e confere a mídia: um *os.File ou um
+// cofre.Rascunho, que não deixa o conteúdo em claro no disco.
+type Destino interface {
+	io.Reader
+	io.Writer
+	io.Seeker
+	io.ReaderAt
+	io.WriterAt
+	Truncate(tamanho int64) error
+	Stat() (os.FileInfo, error)
 }

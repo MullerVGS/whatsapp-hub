@@ -504,7 +504,7 @@ func (f *Falso) Baixadas() int {
 	return f.baixadas
 }
 
-func (f *Falso) BaixarMidia(_ context.Context, m Midia, destino *os.File) error {
+func (f *Falso) BaixarMidia(_ context.Context, m Midia, destino Destino) error {
 	f.mu.Lock()
 	dados, ok := f.cdn[m.DirectPath]
 	conectado := f.estado.Conectado

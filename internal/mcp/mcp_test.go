@@ -23,6 +23,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/contas"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
@@ -64,6 +65,7 @@ type ambiente struct {
 	auth   *oauth.Servico
 	contas *contas.Store
 	bancos *mensagens.Bancos
+	chaves *cifrateste.Chaves // nil fora da rodada cifrada
 	logs   *logSeguro
 	http   *http.Client
 	falsos *sessoes.Falsos
@@ -87,6 +89,7 @@ func subirCom(t *testing.T, ajustar func(*arquivos.Opcoes)) *ambiente {
 	}
 	t.Cleanup(func() { store.Fechar() })
 	a := &ambiente{contas: store, logs: &logSeguro{}, bancos: mensagens.NovosBancos(store.Pasta)}
+	a.chaves = cifrateste.Cifrar(t, store, a.bancos)
 	t.Cleanup(func() { a.bancos.Fechar() })
 
 	a.srv = httptest.NewUnstartedServer(nil)
@@ -128,7 +131,7 @@ func (a *ambiente) banco(t *testing.T, email string) (*mensagens.Banco, contas.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	return b, c
+	return a.chaves.Banco(c.ID, b), c
 }
 
 func brt(dia, hora, min int) time.Time {
@@ -336,6 +339,9 @@ func texto(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]any
 }
 
 // --- testes ---
+
+// As ferramentas respondem o mesmo com a conta aberta e com ela cifrada.
+func TestTudoComContasCifradas(t *testing.T) { cifrateste.Repetir(t) }
 
 func TestSemTokenRecusa(t *testing.T) {
 	a := subir(t)

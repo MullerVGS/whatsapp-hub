@@ -172,6 +172,9 @@ func (b *Banco) Citacoes(ctx context.Context, termos []string, f FiltroCitacoes)
 	if !alguma {
 		return Citacoes{}, ErrBuscaVazia
 	}
+	if b.cifra != nil {
+		return b.citacoesCifrado(ctx, termos, f)
+	}
 	where := []string{"m.chat_jid <> ?"}
 	args := []any{Status}
 	if !f.Desde.IsZero() {

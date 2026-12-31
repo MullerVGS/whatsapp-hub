@@ -28,6 +28,7 @@ import (
 
 	"github.com/MullerVGS/whatsapp-hub/internal/acoes"
 	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
+	"github.com/MullerVGS/whatsapp-hub/internal/cifrateste"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -124,6 +125,15 @@ func (r *redeTeste) resolver(_ context.Context, host string) ([]netip.Addr, erro
 
 var pdf = []byte("%PDF-1.4\n%arquivo de teste com bytes \x00\x01\x02 binários\n%%EOF\n")
 
+// nomeNoDisco é como a mídia de uma mensagem fica no store: em conta cifrada,
+// sem o nome do arquivo.
+func nomeNoDisco(id, nome string) string {
+	if cifrateste.Ligado() {
+		return id
+	}
+	return id + "_" + nome
+}
+
 func chamarRes(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]any) *sdk.CallToolResult {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: tool, Arguments: args})
@@ -192,7 +202,7 @@ func TestGetMediaDocumentoEIdaEVoltaPorCaminhoEBase64(t *testing.T) {
 	gravarMidia(t, f, b, bruno, "D1", "document", "../contrato.pdf", "application/pdf", pdf)
 
 	r := jsonDe(t, cs, "get_media", map[string]any{"message_id": "D1"})
-	caminho := "midia/" + bruno + "/D1_contrato.pdf"
+	caminho := "midia/" + bruno + "/" + nomeNoDisco("D1", "contrato.pdf")
 	if r["success"] != true || r["filename"] != "contrato.pdf" || r["mimetype"] != "application/pdf" ||
 		r["size_bytes"] != float64(len(pdf)) || r["path"] != caminho || r["chat_jid"] != bruno || r["type"] != "document" {
 		t.Fatalf("get_media = %v", r)
@@ -395,7 +405,7 @@ func TestGetMediaImagem(t *testing.T) {
 	if err != nil || formato != "jpeg" || ic.MIMEType != "image/jpeg" || max(cfg.Width, cfg.Height) > 1568 || len(ic.Data) > 1_000_000 {
 		t.Fatalf("reduzida: %s %dx%d %d bytes (%v)", formato, cfg.Width, cfg.Height, len(ic.Data), err)
 	}
-	if cfg.Width != 1568 || cfg.Height != 1176 || !strings.Contains(leg, "reduzida de 2400x1800") || !strings.Contains(leg, "midia/"+bruno+"/IMG1_image.png") {
+	if cfg.Width != 1568 || cfg.Height != 1176 || !strings.Contains(leg, "reduzida de 2400x1800") || !strings.Contains(leg, "midia/"+bruno+"/"+nomeNoDisco("IMG1", "image.png")) {
 		t.Fatalf("legenda %q, %dx%d", leg, cfg.Width, cfg.Height)
 	}
 
@@ -591,7 +601,7 @@ func TestLinksPorContaUsoUnicoEExpiracao(t *testing.T) {
 	var rec map[string]any
 	_ = json.Unmarshal(corpo, &rec)
 	fp, _ := rec["file_path"].(string)
-	if resp.StatusCode != 200 || !strings.HasPrefix(fp, "uploads/") || !strings.HasSuffix(fp, "/Relatório 2026.pdf") ||
+	if resp.StatusCode != 200 || !strings.HasPrefix(fp, "uploads/") || (!strings.HasSuffix(fp, "/Relatório 2026.pdf") && !cifrateste.Ligado()) || rec["filename"] != "Relatório 2026.pdf" ||
 		rec["size_bytes"] != float64(len(pdf)) || resp.Header.Get("Content-Security-Policy") == "" {
 		t.Fatalf("upload = %d %s", resp.StatusCode, corpo)
 	}
@@ -684,7 +694,7 @@ func TestLinksPorContaUsoUnicoEExpiracao(t *testing.T) {
 }
 
 func TestUploadsComCotaEGuarda(t *testing.T) {
-	a := subirCom(t, func(o *arquivos.Opcoes) { o.CotaUploads = 1000 })
+	a := subirCom(t, func(o *arquivos.Opcoes) { o.CotaUploads = 10_000 })
 	a.parear(t, "a@x.com")
 	cs := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
 	enviar := func(n int) (int, map[string]any) {
@@ -695,13 +705,19 @@ func TestUploadsComCotaEGuarda(t *testing.T) {
 		_ = json.Unmarshal(corpo, &r)
 		return resp.StatusCode, up
 	}
-	if st, up := enviar(600); st != 200 || up["max_bytes"] != float64(1000) {
+	// O arquivo cifrado ocupa um pouco mais que o conteúdo.
+	perto := func(v any, quer float64) bool { return v.(float64) <= quer && v.(float64) > quer-300 }
+	if st, up := enviar(6000); st != 200 || up["max_bytes"] != float64(10_000) {
 		t.Fatalf("primeiro upload = %d %v", st, up)
 	}
-	if st, up := enviar(500); st != http.StatusRequestEntityTooLarge || up["max_bytes"] != float64(400) {
+	if st, up := enviar(5000); st != http.StatusRequestEntityTooLarge || !perto(up["max_bytes"], 4000) {
 		t.Fatalf("acima da cota = %d %v", st, up)
 	}
-	if st, _ := enviar(400); st != 200 {
+	resto := 4000
+	if cifrateste.Ligado() {
+		resto = 3850
+	}
+	if st, _ := enviar(resto); st != 200 {
 		t.Fatalf("até a cota = %d", st)
 	}
 	if e := erroDe(t, cs, "create_upload_url", nil); !strings.Contains(e, "cheia") {
@@ -709,7 +725,7 @@ func TestUploadsComCotaEGuarda(t *testing.T) {
 	}
 	// Passadas 6 h, os uploads somem e a cota volta.
 	a.relogio.avancar(7 * time.Hour)
-	if up := jsonDe(t, cs, "create_upload_url", nil); up["max_bytes"] != float64(1000) {
+	if up := jsonDe(t, cs, "create_upload_url", nil); up["max_bytes"] != float64(10_000) {
 		t.Fatalf("depois da guarda: %v", up)
 	}
 }
@@ -744,7 +760,7 @@ func TestSendFileCaminhoForaDoStore(t *testing.T) {
 		"mensagens.db", sessoes.ArquivoSessao, "solto.pdf", "outra/x.pdf", "../" + filepath.Base(pasta) + "/mensagens.db",
 		"/etc/passwd", fora, filepath.Join(pasta, "mensagens.db"), "midia", "midia/" + bruno,
 		"midia/" + bruno + "/copia.db", "midia/" + bruno + "/atalho.pdf", "midia/" + bruno + "/fora.pdf",
-		"midia/ligada/D1_ok.pdf", "midia/" + bruno + "/../../mensagens.db", "uploads/../mensagens.db",
+		"midia/ligada/" + nomeNoDisco("D1", "ok.pdf"), "midia/" + bruno + "/../../mensagens.db", "uploads/../mensagens.db",
 		"midia/" + bruno + "/nao-existe.pdf",
 	} {
 		if _, erro := chamar(t, cs, "send_file", map[string]any{"recipient": bruno, "file_path": p}); !erro {
@@ -755,7 +771,7 @@ func TestSendFileCaminhoForaDoStore(t *testing.T) {
 		t.Fatalf("enviou %d arquivos de fora do store", len(f.Envios()))
 	}
 	// O próprio arquivo, pelo caminho absoluto, passa.
-	texto(t, cs, "send_file", map[string]any{"recipient": bruno, "file_path": filepath.Join(chat, "D1_ok.pdf")})
+	texto(t, cs, "send_file", map[string]any{"recipient": bruno, "file_path": filepath.Join(chat, nomeNoDisco("D1", "ok.pdf"))})
 }
 
 // ogg monta um Ogg Opus mínimo com a duração dada.

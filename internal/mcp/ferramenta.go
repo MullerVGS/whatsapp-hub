@@ -114,7 +114,8 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 		s.o.Log.Error("mcp: abrir mensagens.db", "conta", a.Conta.ID, "erro", err)
 		return nil, errors.New("erro interno ao abrir as conversas da conta")
 	}
-	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b, Base: baseDe(req)}
+	// A chave que veio no token vive só nesta chamada.
+	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b.ComChave(a.Privada), Base: baseDe(req)}
 	defer func() {
 		if p := recover(); p != nil {
 			s.o.Log.Error("mcp: pânico na tool", "tool", nome, "conta", a.Conta.ID, "panico", fmt.Sprint(p))

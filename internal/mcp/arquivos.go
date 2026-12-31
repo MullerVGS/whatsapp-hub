@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -119,8 +118,9 @@ func jsonTexto(v any) (*sdk.CallToolResult, error) {
 // esperaTranscricao é quanto o get_media segura a resposta pelo texto do áudio.
 const esperaTranscricao = 25 * time.Second
 
-func (s *Servico) transcricao(ctx context.Context, c *Chamada, m mensagens.Mensagem) (texto, nota string) {
-	m, err := s.o.Transcricao.Pedir(ctx, c.Conta.ID, c.Banco, m, esperaTranscricao)
+func (s *Servico) transcricao(ctx context.Context, c *Chamada, m mensagens.Mensagem, g arquivos.Guardado) (texto, nota string) {
+	m, err := s.o.Transcricao.Pedir(ctx, c.Conta.ID, c.Banco, m, esperaTranscricao,
+		func() (io.ReadCloser, error) { return g.Abrir() })
 	t := m.Transcricao
 	switch {
 	case err != nil || t == nil || t.Estado == mensagens.TranscricaoFalhou:
@@ -150,7 +150,7 @@ func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*s
 	md := *m.Midia
 	nome := arquivos.NomeDaMidia(md.Tipo, md.Arquivo, md.Mimetype)
 	var errBaixar error
-	abs, rel, err := s.o.Arquivos.Midia(c.Conta.ID, m.ChatJID, m.ID, nome, func(f *os.File) error {
+	g, err := s.o.Arquivos.Midia(c.Conta.ID, c.Banco.Chave(), m.ChatJID, m.ID, nome, func(f sessoes.Destino) error {
 		if (md.DirectPath == "" && md.URL == "") || len(md.MediaKey) == 0 || len(md.FileSHA256) == 0 || len(md.FileEncSHA256) == 0 {
 			errBaixar = errSemDownload
 			return errBaixar
@@ -175,21 +175,16 @@ func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*s
 		s.o.Log.Error("mcp: guardar mídia", "conta", c.Conta.ID, "tipo_erro", fmt.Sprintf("%T", err))
 		return nil, errGuardarMidia
 	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		return nil, errGuardarMidia
-	}
-
 	var nota string
-	if (md.Tipo == "image" || md.Tipo == "sticker") && !in.AsFile && info.Size() <= maxImagemNaMemoria {
-		dados, err := os.ReadFile(abs)
+	if (md.Tipo == "image" || md.Tipo == "sticker") && !in.AsFile && g.Tamanho <= maxImagemNaMemoria {
+		dados, err := g.Ler()
 		if err != nil {
 			return nil, errGuardarMidia
 		}
 		img, err := arquivos.ReduzirImagem(dados)
 		if err == nil {
 			legenda := fmt.Sprintf("imagem %s (%d bytes) da mensagem %s em %s; path %s (as_file=true devolve o arquivo original, base64 e download_url)",
-				nome, len(dados), m.ID, m.ChatJID, rel)
+				nome, len(dados), m.ID, m.ChatJID, g.Rel)
 			if img.Nota != "" {
 				legenda += "; " + img.Nota
 			}
@@ -204,7 +199,7 @@ func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*s
 	mime := strings.TrimSpace(md.Mimetype)
 	if mime == "" {
 		inicio := make([]byte, 512)
-		if f, err := os.Open(abs); err == nil {
+		if f, err := g.Abrir(); err == nil {
 			n, _ := io.ReadFull(f, inicio)
 			inicio = inicio[:n]
 			f.Close()
@@ -213,23 +208,23 @@ func (s *Servico) getMedia(ctx context.Context, c *Chamada, in argsGetMedia) (*s
 	}
 	r := respostaMidia{
 		Success: true, MessageID: m.ID, ChatJID: m.ChatJID, Type: md.Tipo, Filename: nome,
-		Mimetype: mime, SizeBytes: info.Size(), Path: rel, Note: nota,
+		Mimetype: mime, SizeBytes: g.Tamanho, Path: g.Rel, Note: nota,
 	}
 	if md.Tipo == "audio" && s.o.Transcricao != nil {
-		r.Transcription, r.Note = s.transcricao(ctx, c, m)
+		r.Transcription, r.Note = s.transcricao(ctx, c, m, g)
 	}
 	if c.Base != "" {
-		if u, exp, err := s.o.Arquivos.LinkDownload(c.Base, c.Conta.ID, rel, nome); err == nil {
+		if u, exp, err := s.o.Arquivos.LinkDownload(c.Base, c.Conta.ID, g, nome); err == nil {
 			r.DownloadURL, r.DownloadURLExpiresAt = u, exp
 		}
 	}
 	if in.IncludeContent {
-		if info.Size() > s.o.Arquivos.MaxConteudo() {
+		if g.Tamanho > s.o.Arquivos.MaxConteudo() {
 			r.ContentOmitted = fmt.Sprintf("o arquivo tem %d bytes, acima do limite de %d para conteúdo em base64; "+
 				"baixe pelo download_url (curl -o arquivo '<download_url>') ou encaminhe com send_file(file_path=path)",
-				info.Size(), s.o.Arquivos.MaxConteudo())
+				g.Tamanho, s.o.Arquivos.MaxConteudo())
 		} else {
-			dados, err := os.ReadFile(abs)
+			dados, err := g.Ler()
 			if err != nil {
 				return nil, errGuardarMidia
 			}
@@ -258,6 +253,7 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 	}
 	a, err := s.o.Arquivos.Abrir(ctx, c.Conta.ID, arquivos.Fonte{
 		Base64: in.FileBase64, URL: in.URL, Caminho: in.FilePath, Nome: in.Filename,
+		Chave: c.Banco.Chave(),
 	})
 	if err != nil {
 		return nil, err
@@ -272,6 +268,7 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 	var enviada sessoes.Enviada
 	var chat string
 	var errGravar error
+	var md *mensagens.Midia
 	err = s.usar(ctx, c, "envio do arquivo", func(cli sessoes.Cliente) error {
 		e, sub, err := cli.EnviarMidia(ctx, para, env)
 		s.contarEnvio(ctx, c, cli, "midia", para, err)
@@ -279,7 +276,7 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 			return err
 		}
 		enviada = e
-		md := &mensagens.Midia{
+		md = &mensagens.Midia{
 			Tipo: env.Tipo, Mimetype: env.Mimetype, URL: sub.URL, DirectPath: sub.DirectPath, MediaKey: sub.MediaKey,
 			FileSHA256: sub.FileSHA256, FileEncSHA256: sub.FileEncSHA256, Tamanho: uint64(env.Tamanho),
 		}
@@ -296,7 +293,7 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 		s.o.Log.Error("mcp: gravar envio de arquivo", "conta", c.Conta.ID, "erro", errGravar)
 		chat = para.String()
 	} else {
-		s.o.Eventos.MensagemAoVivo(ctx, c.Conta.ID, mensagens.Mensagem{ChatJID: chat, ID: enviada.ID})
+		s.o.Eventos.MensagemAoVivo(ctx, c.Conta.ID, mensagens.Mensagem{ChatJID: chat, ID: enviada.ID, Texto: env.Legenda, Midia: md})
 	}
 	c.Chat = chat
 	txt := fmt.Sprintf("Arquivo enviado como %s · message_id=%s · chat_jid=%s · filename=%s · mimetype=%s · size_bytes=%d",
@@ -314,7 +311,7 @@ func (s *Servico) createUploadURL(ctx context.Context, c *Chamada, in argsCreate
 	if s.o.Arquivos == nil || c.Base == "" {
 		return nil, errSemArquivos
 	}
-	up, err := s.o.Arquivos.LinkUpload(c.Base, c.Conta.ID, in.Filename)
+	up, err := s.o.Arquivos.LinkUpload(c.Base, c.Conta.ID, c.Banco.Chave(), in.Filename)
 	if err != nil {
 		return nil, err
 	}
