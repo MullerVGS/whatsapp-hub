@@ -96,8 +96,31 @@ docker compose exec hub whatsapp-hub backup
 | `BACKUP_HORARIO` | `HH:MM` do backup diário, ou `desligado`. Padrão `03:30`. |
 | `BACKUP_FUSO` | Fuso do horário e do nome das pastas. Padrão `America/Sao_Paulo`. |
 | `BACKUP_RETENCAO_DIAS` | Dias guardados. Padrão 7. |
+| `BACKUP_PACOTES_DIR` | Onde montar os pacotes que saem do servidor (`/pacotes` no compose). Vazio não monta. |
+| `BACKUP_SO_PACOTES` | `sim` deixa de guardar a cópia do dia em `BACKUP_DIR` depois de montar os pacotes. |
 
-### Restaurar
+### Pacotes para fora do servidor
+
+A cópia do dia fica aberta: nomes, sessão e o conteúdo das contas não cifradas. Para sair do servidor ela vira pacotes, em `/pacotes/pronto/`:
+
+- `<id>.pacote`, um por conta: `sessão.db` e `mensagens.db` comprimidos e cifrados para a chave pública da conta. Só abre com a chave dela.
+- `hub.db`: e-mails, hashes de token e as chaves trancadas, **sem as privadas que a transição deixa abertas**.
+
+Os pacotes existem só por 3 h depois do backup. A ferramenta que os envia roda nessa janela e monta `pronto/` como somente leitura; se numa noite o hub não os montar, ela acha a pasta vazia e acusa, em vez de mandar os de ontem. Conta ainda sem chave fica de fora, com aviso no log. Mídia baixada não entra.
+
+Para restaurar, com o serviço parado:
+
+```
+# Tudo, num volume vazio (servidor novo):
+docker compose run --rm --no-deps -v /pasta/dos/pacotes:/r:ro hub restaurar /r
+# Uma conta; os bancos atuais dela vão para contas/<id>/antes-da-restauracao-<data>/:
+docker compose run --rm --no-deps -v /pasta/dos/pacotes:/r:ro hub restaurar --conta <id> /r
+docker compose up -d hub
+```
+
+Isso só deixa os pacotes à espera. Cada conta volta sozinha na primeira chamada do agente dela, ou quando a pessoa conecta de novo pelo provedor de login, sem parear. O log diz quantas faltam. O WhatsApp guarda as mensagens de um aparelho desconectado por alguns dias e as entrega quando a sessão sobe.
+
+### Restaurar a cópia do dia
 
 Com o serviço parado, nada escreve nos bancos. Os `-wal` e `-shm` do banco que vai ser substituído precisam sair junto: são do banco antigo e estragariam o restaurado.
 

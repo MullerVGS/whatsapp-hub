@@ -6,7 +6,8 @@
 // outras conexões escrevendo (WAL), e a cópia passa por PRAGMA integrity_check.
 // O dia é montado numa pasta temporária e só vira <Destino>/<AAAA-MM-DD> por
 // rename quando está completo. Depois de um backup bem-sucedido, as datas mais
-// velhas que a retenção são apagadas.
+// velhas que a retenção são apagadas. Com Pacotes, a cópia do dia também vira os
+// arquivos cifrados que outra ferramenta leva para fora do servidor.
 package backup
 
 import (
@@ -29,12 +30,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
-	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
+	"github.com/MullerVGS/whatsapp-hub/internal/pacote"
 )
-
-// Arquivos copiados de cada pasta de conta, nesta ordem.
-var arquivosDaConta = []string{sessoes.ArquivoSessao, mensagens.Arquivo}
 
 const (
 	arquivoHub       = "hub.db"
@@ -46,6 +43,9 @@ const (
 	HorarioPadrao    = "03:30"
 	FusoPadrao       = "America/Sao_Paulo"
 	HorarioDesligado = "desligado"
+	// ValidadePacotes é quanto os pacotes ficam no servidor. A ferramenta que os
+	// envia precisa rodar dentro desse prazo.
+	ValidadePacotes = 3 * time.Hour
 )
 
 var nomeData = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -62,6 +62,11 @@ type Opcoes struct {
 	Fuso *time.Location
 	// Agora, para os testes; nil = time.Now.
 	Agora func() time.Time
+	// Pacotes é onde montar o backup que sai do servidor (pacote.Montar), a cada
+	// cópia; vazio = não monta.
+	Pacotes string
+	// SoPacotes não guarda a cópia aberta no Destino depois de montar os pacotes.
+	SoPacotes bool
 	// Log; nil = descartado.
 	Log *slog.Logger
 }
@@ -83,6 +88,8 @@ type Relatorio struct {
 	Duracao  time.Duration
 	// Removidas são as datas apagadas pela retenção.
 	Removidas []string
+	// Pacotes é o que foi montado para sair do servidor.
+	Pacotes pacote.Resumo
 }
 
 // Estado é o resumo do último backup, para métricas e saúde.
@@ -222,7 +229,7 @@ func (b *Backup) rodar(ctx context.Context) (Relatorio, error) {
 	for _, id := range ids {
 		var bytesConta int64
 		copiados := 0
-		for _, nome := range arquivosDaConta {
+		for _, nome := range pacote.Bancos {
 			origem := filepath.Join(b.o.DataDir, "contas", id, nome)
 			if _, err := os.Stat(origem); errors.Is(err, os.ErrNotExist) {
 				continue
@@ -249,6 +256,10 @@ func (b *Backup) rodar(ctx context.Context) (Relatorio, error) {
 	if err := sincronizarArvore(parcial); err != nil {
 		return rel, fmt.Errorf("sincronizar cópia: %w", err)
 	}
+	if b.o.SoPacotes {
+		rel.Pasta = ""
+		return rel, b.empacotar(ctx, &rel, parcial)
+	}
 	if err := substituir(parcial, rel.Pasta); err != nil {
 		return rel, err
 	}
@@ -261,7 +272,48 @@ func (b *Backup) rodar(ctx context.Context) (Relatorio, error) {
 	if err != nil {
 		return rel, fmt.Errorf("retenção: %w", err)
 	}
-	return rel, nil
+	return rel, b.empacotar(ctx, &rel, rel.Pasta)
+}
+
+func (b *Backup) empacotar(ctx context.Context, rel *Relatorio, copia string) error {
+	if b.o.Pacotes == "" {
+		return nil
+	}
+	r, err := pacote.Montar(ctx, copia, b.o.Pacotes)
+	rel.Pacotes = r
+	if err != nil {
+		return fmt.Errorf("montar os pacotes: %w", err)
+	}
+	b.log.Info("pacotes montados", "contas", r.Contas, "bytes", r.Bytes)
+	if len(r.SemChave) > 0 {
+		b.log.Warn("conta sem chave fora do pacote", "contas", strings.Join(r.SemChave, ","))
+	}
+	return nil
+}
+
+// VencerPacotes apaga os pacotes que já tiveram tempo de sair, a cada
+// intervalo, até ctx acabar.
+func (b *Backup) VencerPacotes(ctx context.Context, cada time.Duration) {
+	if b.o.Pacotes == "" {
+		return
+	}
+	t := time.NewTicker(cada)
+	defer t.Stop()
+	for {
+		if b.rodando.TryLock() {
+			if venceu, err := pacote.Vencer(b.o.Pacotes, ValidadePacotes, b.o.Agora()); err != nil {
+				b.log.Warn("apagar pacotes enviados", "erro", err)
+			} else if venceu {
+				b.log.Info("pacotes apagados depois da janela do envio")
+			}
+			b.rodando.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // copiarBanco faz VACUUM INTO de origem para destino, confere a cópia e

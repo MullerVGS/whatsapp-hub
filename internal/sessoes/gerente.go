@@ -195,20 +195,8 @@ func (g *Gerente) Iniciar(ctx context.Context) error {
 		return err
 	}
 	for _, c := range lista {
-		pasta := g.contas.Pasta(c.ID)
-		if _, err := os.Stat(filepath.Join(pasta, ArquivoSessao)); err != nil {
-			continue
-		}
-		s, err := g.sessao(c.ID)
-		if err != nil {
+		if err := g.subir(c.ID); err != nil {
 			g.log.Error("abrir sessão", "conta", c.ID, "erro", err)
-			continue
-		}
-		s.mu.Lock()
-		pareado := s.cliente.Estado().Pareado
-		s.mu.Unlock()
-		if pareado {
-			g.iniciarSupervisor(s)
 		}
 	}
 	return nil
@@ -516,6 +504,56 @@ func (g *Gerente) Remover(ctx context.Context, contaID string) error {
 		return err
 	}
 	g.log.Info("conta removida das sessões", "conta", contaID)
+	return nil
+}
+
+// Trocar solta a sessão da conta sem deslogar, roda f e a sobe de novo do disco:
+// serve para restaurar a sessão.db com o serviço no ar.
+func (g *Gerente) Trocar(contaID string, f func() error) error {
+	g.mu.Lock()
+	s, ok := g.sessoes[contaID]
+	g.mu.Unlock()
+	if ok {
+		s.mu.Lock()
+		s.removida = true
+		if s.pareamento != nil {
+			s.pareamento.cancel()
+			s.pareamento = nil
+		}
+		s.mu.Unlock()
+		g.pararSupervisor(s)
+		s.mu.Lock()
+		c := s.cliente
+		s.mu.Unlock()
+		_ = g.protegido(contaID, func() error { c.Fechar(); return nil })
+		g.mu.Lock()
+		if g.sessoes[contaID] == s {
+			delete(g.sessoes, contaID)
+		}
+		g.mu.Unlock()
+	}
+	if err := f(); err != nil {
+		return err
+	}
+	return g.subir(contaID)
+}
+
+// subir abre a sessão da conta, se ela tem uma no disco, e a conecta se está
+// pareada.
+func (g *Gerente) subir(contaID string) error {
+	if _, err := os.Stat(filepath.Join(g.contas.Pasta(contaID), ArquivoSessao)); err != nil {
+		return nil
+	}
+	s, err := g.sessao(contaID)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	pareado := s.cliente.Estado().Pareado
+	s.mu.Unlock()
+	if pareado {
+		g.iniciarSupervisor(s)
+	}
 	return nil
 }
 

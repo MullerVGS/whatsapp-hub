@@ -66,6 +66,9 @@ func (s *Servico) Verificar(ctx context.Context, token string) (Acesso, error) {
 	if err != nil {
 		return Acesso{}, fmt.Errorf("abrir a chave da conta: %w", err)
 	}
+	if s.Restauro != nil {
+		s.Restauro.Chave(ctx, c.ID, privada)
+	}
 	if err := s.primeiroUso(ctx, t); err != nil {
 		return Acesso{}, fmt.Errorf("aposentar o refresh anterior: %w", err)
 	}

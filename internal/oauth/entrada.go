@@ -120,6 +120,9 @@ func (s *Servico) retorno(w http.ResponseWriter, r *http.Request) {
 		s.falhaNaEntrada(w, conta.ID, err)
 		return
 	}
+	if s.Restauro != nil {
+		s.Restauro.Chave(r.Context(), conta.ID, privada)
+	}
 	s.concluir(w, r, conta.ID, e.pedido, privada)
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/metricas"
 	"github.com/MullerVGS/whatsapp-hub/internal/oauth"
+	"github.com/MullerVGS/whatsapp-hub/internal/pacote"
 	"github.com/MullerVGS/whatsapp-hub/internal/registro"
 	"github.com/MullerVGS/whatsapp-hub/internal/servidor"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
@@ -35,10 +36,12 @@ import (
 // revisao é o commit da imagem, gravado no build.
 var revisao = "desconhecida"
 
-const uso = `uso: whatsapp-hub [serve|backup|channel|importar|transcritor]
+const uso = `uso: whatsapp-hub [serve|backup|restaurar|channel|importar|transcritor]
 
   serve     roda o serviço (padrão), com o backup noturno agendado
   backup    faz o backup agora (DATA_DIR, BACKUP_DIR; ver README)
+  restaurar deixa pacotes do backup à espera do dono, com o serviço
+            parado (whatsapp-hub restaurar PASTA [--conta ID])
   channel   channel do Claude Code: MCP stdio que traz os eventos do hub
             para a sessão (HUB_URL, HUB_STREAM_TOKEN; ver README)
   importar  traz uma instância do fork para a conta de um e-mail, com o
@@ -58,6 +61,8 @@ func main() {
 		err = serve()
 	case "backup":
 		os.Exit(rodarBackup())
+	case "restaurar":
+		os.Exit(rodarRestaurar(os.Args[2:]))
 	case "channel":
 		os.Exit(rodarChannel())
 	case "importar":
@@ -159,6 +164,18 @@ func serve() error {
 	ing.Ligar(gerente)
 	eventosLog.Ligar(gerente)
 	met.Ligar(gerente)
+	espera, err := pacote.Esperando(cfg.DataDir, log, func(contaID string, f func() error) error {
+		return gerente.Trocar(contaID, func() error { return bancos.Trocar(contaID, f) })
+	})
+	if err != nil {
+		return err
+	}
+	if n := espera.Contas(); n > 0 {
+		log.Warn("contas à espera do dono para restaurar", "contas", n)
+	}
+	if auth != nil {
+		auth.Restauro = espera
+	}
 	defer gerente.Parar()
 	if err := gerente.Iniciar(ctx); err != nil {
 		return err
@@ -177,6 +194,7 @@ func serve() error {
 		go auth.RodarChaves(ctx, time.Hour)
 	}
 	go transc.Rodar(ctx, idsDasContas)
+	go bk.VencerPacotes(ctx, 10*time.Minute)
 	if horario != nil {
 		go bk.Agendar(ctx, *horario)
 	} else {
@@ -215,7 +233,11 @@ func novoBackup(cfg config.Config, log *slog.Logger) (*backup.Backup, *backup.Ho
 	}
 	bk := backup.Novo(backup.Opcoes{
 		DataDir: cfg.DataDir, Destino: cfg.BackupDir, Retencao: cfg.BackupRetencao, Fuso: fuso, Log: log,
+		Pacotes: cfg.BackupPacotes, SoPacotes: cfg.BackupSoPacotes,
 	})
+	if cfg.BackupSoPacotes && cfg.BackupPacotes == "" {
+		return nil, nil, errors.New("BACKUP_SO_PACOTES sem BACKUP_PACOTES_DIR: não sobraria backup")
+	}
 	if cfg.BackupHorario == backup.HorarioDesligado {
 		return bk, nil, nil
 	}
@@ -243,6 +265,34 @@ func rodarBackup() int {
 	}
 	fmt.Printf("%s: %d contas, %d arquivos, %d bytes em %s\n",
 		rel.Pasta, rel.Contas, len(rel.Arquivos), rel.Bytes, rel.Duracao.Round(time.Millisecond))
+	return 0
+}
+
+// rodarRestaurar põe os pacotes de uma pasta no DATA_DIR.
+func rodarRestaurar(args []string) int {
+	fs := flag.NewFlagSet("restaurar", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "uso: whatsapp-hub restaurar [--conta ID] PASTA")
+		fs.PrintDefaults()
+	}
+	conta := fs.String("conta", "", "ID da conta; vazio restaura tudo num DATA_DIR vazio")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	n, err := pacote.Preparar(fs.Arg(0), config.DoAmbiente().DataDir, *conta, time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp-hub restaurar:", err)
+		return 1
+	}
+	fmt.Printf("%d conta(s) à espera. Suba o serviço: cada uma volta quando o dono entrar ou o agente dele chamar.\n", n)
 	return 0
 }
 

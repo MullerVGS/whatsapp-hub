@@ -12,6 +12,7 @@
 package oauth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -85,6 +86,13 @@ type Pareamento interface {
 	PaginaParear(w http.ResponseWriter, r *http.Request, c contas.Conta, cliente string)
 }
 
+// Restauro recebe a chave de cada conta que alguém abre.
+type Restauro interface {
+	// Falta diz se a conta espera a chave: ela já teve número, e não pareia de novo.
+	Falta(contaID string) bool
+	Chave(ctx context.Context, contaID string, privada []byte)
+}
+
 // Servico atende as rotas OAuth e verifica tokens.
 type Servico struct {
 	db        *sql.DB
@@ -99,6 +107,9 @@ type Servico struct {
 
 	// Pareamento é posto pelo servidor antes de atender; nil não exige número.
 	Pareamento Pareamento
+	// Restauro, também posto antes de atender, devolve a uma conta o backup que
+	// espera a chave do dono; nil = nada a restaurar.
+	Restauro Restauro
 
 	mu      sync.Mutex
 	pedidos map[string]pedido

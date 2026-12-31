@@ -221,6 +221,20 @@ func (bs *Bancos) FecharConta(contaID string) error {
 	return b.Fechar()
 }
 
+// Trocar fecha o banco da conta e roda f sem que ninguém o reabra no meio, para
+// trocar o arquivo por outro.
+func (bs *Bancos) Trocar(contaID string, f func() error) error {
+	bs.mu.Lock()
+	defer bs.mu.Unlock()
+	if b, ok := bs.abertos[contaID]; ok {
+		delete(bs.abertos, contaID)
+		if err := b.Fechar(); err != nil {
+			return err
+		}
+	}
+	return f()
+}
+
 // Fechar fecha todos os bancos; Da passa a falhar.
 func (bs *Bancos) Fechar() error {
 	bs.mu.Lock()

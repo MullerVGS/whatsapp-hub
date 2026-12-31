@@ -19,6 +19,9 @@ services:
       # Backup noturno: pasta do host, criada antes do primeiro up com dono
       # 10001 (o usuário hub da imagem). Ver README, "Backup e restauração".
       - ${BACKUP_HOST_DIR:-/root/backups/whatsapp-hub}:/backups
+      # Pacotes cifrados que a ferramenta de backup leva para fora: ela monta só a
+      # subpasta pronto/, somente leitura.
+      - ${BACKUP_PACOTES_HOST_DIR:-/root/backups/whatsapp-hub-pacotes}:/pacotes
       - transcritor:/run/transcritor
     environment:
       TRANSCRITOR_SOCKET: /run/transcritor/transcritor.sock

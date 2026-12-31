@@ -38,6 +38,10 @@ type Config struct {
 	BackupHorario  string
 	BackupFuso     string
 	BackupRetencao int
+	// Pacotes cifrados para sair do servidor: pasta (BACKUP_PACOTES_DIR; vazia =
+	// não monta) e se só eles ficam (BACKUP_SO_PACOTES=sim).
+	BackupPacotes   string
+	BackupSoPacotes bool
 
 	// TranscritorSocket é o socket Unix do transcritor (TRANSCRITOR_SOCKET);
 	// vazio desliga a transcrição. TranscricaoTemp guarda os áudios em
@@ -66,6 +70,9 @@ func DoAmbiente() Config {
 		BackupHorario:  padrao(strings.TrimSpace(os.Getenv("BACKUP_HORARIO")), "03:30"),
 		BackupFuso:     padrao(strings.TrimSpace(os.Getenv("BACKUP_FUSO")), "America/Sao_Paulo"),
 		BackupRetencao: inteiro(os.Getenv("BACKUP_RETENCAO_DIAS")),
+
+		BackupPacotes:   strings.TrimSpace(os.Getenv("BACKUP_PACOTES_DIR")),
+		BackupSoPacotes: strings.EqualFold(strings.TrimSpace(os.Getenv("BACKUP_SO_PACOTES")), "sim"),
 
 		TranscritorSocket: strings.TrimSpace(os.Getenv("TRANSCRITOR_SOCKET")),
 		TranscricaoTemp:   strings.TrimSpace(os.Getenv("TRANSCRICAO_TEMP")),

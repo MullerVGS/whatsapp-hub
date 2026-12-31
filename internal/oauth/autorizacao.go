@@ -211,6 +211,9 @@ func (s *Servico) autorizar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Servico) faltaParear(contaID string) bool {
+	if s.Restauro != nil && s.Restauro.Falta(contaID) {
+		return false
+	}
 	return s.Pareamento != nil && !s.Pareamento.Pareada(contaID)
 }
 

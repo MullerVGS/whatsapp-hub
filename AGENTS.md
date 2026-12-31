@@ -76,6 +76,14 @@ Uma conta é cifrada quando o `mensagens.db` dela tem a tabela `cofre` preenchid
 - As suítes de `mcp`, `servidor` e `ingestao` rodam duas vezes, a segunda com tudo cifrado (`internal/cifrateste`). Só a rodada cifrada: `TESTE_CONTAS_CIFRADAS=1 go test ./internal/mcp`.
 - O evento inteiro só existe na memória (`registro/memoria.go`): 1 h ou 500 por conta. O `/stream` pula o que não tem inteiro.
 
+## Backup
+
+`internal/backup` faz a cópia do dia; `internal/pacote` a transforma no que sai do servidor e restaura. O README descreve os dois.
+
+- Nada do que sai pode levar chave aberta. Tabela nova com segredo no `hub.db` entra em `copiarSemChaves`.
+- A pasta `pronto/` nunca é trocada, só esvaziada: a ferramenta de backup a monta por bind e perderia o inode.
+- `pacote.Espera` recebe a chave de cada conta que alguém abre (`oauth.Servico.Restauro`) e restaura com o serviço no ar, por `Gerente.Trocar` e `Bancos.Trocar`.
+
 ## Transcrição
 
 `internal/transcritor` é o serviço (subcomando `transcritor`, container sem rede) e o cliente do socket; `internal/transcricao`, a fila no hub e a chave da conta; a tabela, a busca e a fila em SQL ficam em `internal/mensagens/transcricoes.go`. A ingestão chama `AoVivo` depois do log de eventos, para o evento `mensagem` sair antes do `transcricao`. Áudio nunca vai para `midia/` pelo caminho automático. Em conta cifrada, o que dá para baixar o áudio fica na memória da fila (`fontes`); depois de um reinício ele sai da fila sem falhar, e um `get_media` recomeça. O transcritor não entra em rede nenhuma (ver o compose): ele abre arquivo de desconhecido.
