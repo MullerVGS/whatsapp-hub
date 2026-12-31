@@ -83,6 +83,27 @@ func ReduzirImagem(dados []byte) (Imagem, error) {
 	return Imagem{Dados: buf.Bytes(), Mime: "image/jpeg", Nota: nota}, nil
 }
 
+// decodificarImagem abre a imagem já na orientação certa; o lado menor fica
+// com no mínimo menorLado, se a original tiver tanto.
+func decodificarImagem(dados []byte, menorLado int) (image.Image, error) {
+	cfg, formato, err := image.DecodeConfig(bytes.NewReader(dados))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return nil, ErrImagemIlegivel
+	}
+	img, _, err := image.Decode(bytes.NewReader(dados))
+	if err != nil {
+		return nil, ErrImagemIlegivel
+	}
+	if formato != "jpeg" {
+		return img, nil
+	}
+	// Reduz antes de girar, como em ReduzirImagem.
+	if maior, menor := max(cfg.Width, cfg.Height), min(cfg.Width, cfg.Height); menor > menorLado {
+		img = caber(img, maior*menorLado/menor)
+	}
+	return orientar(img, orientacaoEXIF(dados)), nil
+}
+
 // caber reduz a imagem para o maior lado ter até lado px, sobre fundo branco
 // (o JPEG não tem transparência).
 func caber(img image.Image, lado int) image.Image {

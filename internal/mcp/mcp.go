@@ -10,8 +10,8 @@
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
 // citações; acoes.go: send_message, react_to_message, edit_message e
 // delete_message; novas.go: get_new_messages; arquivos.go: get_media,
-// send_file e create_upload_url; confirmar.go: read_and_confirm). Um grupo novo
-// é um arquivo com uma função
+// send_file e create_upload_url; confirmar.go: read_and_confirm; grupo.go:
+// update_group). Um grupo novo é um arquivo com uma função
 // registrar<Grupo>(s *Servico, srv *sdk.Server) que chama adicionar para
 // cada tool, mais uma linha em grupos.
 package mcp
@@ -42,6 +42,7 @@ var grupos = []func(*Servico, *sdk.Server){
 	registrarNovas,
 	registrarArquivos,
 	registrarConfirmar,
+	registrarGrupo,
 }
 
 // Opcoes são as dependências do MCP.

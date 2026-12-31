@@ -96,6 +96,7 @@ const LeituraQueReage = "read_and_confirm"
 // aqui (o teste do MCP confere, nos dois sentidos).
 var escritas = []string{
 	"send_message", "send_file", "react_to_message", "edit_message", "delete_message", LeituraQueReage,
+	"update_group",
 	"create_upload_url",
 }
 

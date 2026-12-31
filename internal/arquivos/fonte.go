@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/icone"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
 	"github.com/MullerVGS/whatsapp-hub/internal/sessoes"
 )
@@ -167,6 +168,25 @@ func (a *Arquivo) Fechar() {
 	if a.temporario && a.disco.abs != "" {
 		apagar(a.disco.abs)
 	}
+}
+
+// maxIcone: imagem maior que isso não é aberta para virar foto de grupo.
+const maxIcone = 20 << 20
+
+// Icone devolve a imagem como foto de grupo: JPEG quadrado, cortado no centro.
+func (a *Arquivo) Icone() ([]byte, error) {
+	if a.Tamanho > maxIcone {
+		return nil, fmt.Errorf("a imagem do ícone passa de %s", limiteTexto(maxIcone))
+	}
+	dados, err := a.ler(maxIcone)
+	if err != nil {
+		return nil, errNaoExiste
+	}
+	img, err := decodificarImagem(dados, icone.Lado*2)
+	if err != nil {
+		return nil, errors.New("o arquivo do ícone não é uma imagem que dê para abrir (use JPEG, PNG, WebP ou GIF)")
+	}
+	return icone.DeImagem(img)
 }
 
 // Envio decide como o WhatsApp mostra o arquivo e abre o conteúdo: JPEG, PNG,

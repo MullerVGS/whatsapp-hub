@@ -1,0 +1,4 @@
+emojis.zip contém os desenhos do Noto Color Emoji (https://github.com/googlefonts/noto-emoji),
+Copyright 2013 Google LLC, extraídos da fonte por gerar.py e regravados em WebP.
+A fonte é distribuída sob a SIL Open Font License 1.1 (https://openfontlicense.org)
+e as imagens, sob a Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).

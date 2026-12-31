@@ -356,6 +356,37 @@ func (w *clienteWA) GrupoPorLID(ctx context.Context, grupo types.JID) (bool, err
 	return info != nil && info.AddressingMode == types.AddressingModeLID, nil
 }
 
+func (w *clienteWA) Grupo(ctx context.Context, grupo types.JID) (DadosGrupo, error) {
+	info, err := w.atual().GetGroupInfo(ctx, grupo)
+	if err != nil {
+		return DadosGrupo{}, err
+	}
+	return DadosGrupo{Nome: info.Name, Descricao: info.Topic, DescricaoID: info.TopicID}, nil
+}
+
+func (w *clienteWA) MudarNomeGrupo(ctx context.Context, grupo types.JID, nome string) error {
+	return w.atual().SetGroupName(ctx, grupo, nome)
+}
+
+func (w *clienteWA) MudarDescricaoGrupo(ctx context.Context, grupo types.JID, atual DadosGrupo, descricao string) error {
+	return w.atual().SetGroupTopic(ctx, grupo, atual.DescricaoID, "", descricao)
+}
+
+func (w *clienteWA) MudarFotoGrupo(ctx context.Context, grupo types.JID, jpeg []byte) (string, error) {
+	return w.atual().SetGroupPhoto(ctx, grupo, jpeg)
+}
+
+func (w *clienteWA) FotoGrupoIgual(ctx context.Context, grupo types.JID, id string) (bool, error) {
+	info, err := w.atual().GetProfilePictureInfo(ctx, grupo, &whatsmeow.GetProfilePictureParams{Preview: true, ExistingID: id})
+	if errors.Is(err, whatsmeow.ErrProfilePictureNotSet) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info == nil || info.ID == id, nil
+}
+
 // tiposWA leva o tipo guardado ao tipo de mídia do whatsmeow (as chaves da
 // cifra dependem dele; figurinha usa as de imagem).
 var tiposWA = map[string]whatsmeow.MediaType{

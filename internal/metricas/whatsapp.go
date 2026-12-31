@@ -134,7 +134,7 @@ func CodigoErro(err error) string {
 }
 
 // Envio conta uma ação de envio dos agentes (acao: texto, midia, reacao,
-// edicao ou apagar) e, se falhou, o código do erro. Chame com o erro do
+// edicao, apagar ou grupo) e, se falhou, o código do erro. Chame com o erro do
 // próprio cliente, logo depois da chamada ao WhatsApp: recusas antes dela
 // não contam.
 func (m *Metricas) Envio(ctx context.Context, conta, acao string, banco *mensagens.Banco, chat types.JID, err error) {

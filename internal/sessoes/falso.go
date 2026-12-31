@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -45,6 +46,9 @@ type Falso struct {
 	envios     []EnvioFalso
 	reacoes    map[string]string // chat|id → reação atual da conta
 	gruposLID  map[types.JID]bool
+	descricoes map[types.JID]string
+	fotos      map[types.JID]string // grupo → ID da foto atual
+	falharFoto int
 	falharEnv  int
 	erroEnv    error
 	numEnviada int
@@ -57,7 +61,8 @@ type Falso struct {
 
 // EnvioFalso é uma ação de envio que o falso recebeu.
 type EnvioFalso struct {
-	// Tipo: texto, reacao, edicao, apagar ou midia.
+	// Tipo: texto, reacao, edicao, apagar, midia, grupo_nome, grupo_descricao
+	// ou grupo_foto (com o JPEG em Midia.Dados).
 	Tipo      string
 	Chat      types.JID
 	Remetente types.JID // só na reação
@@ -126,7 +131,8 @@ func FabricaFalsa() Fabrica { return NovosFalsos().Fabrica() }
 
 func novoFalso(pasta string) *Falso {
 	f := &Falso{pasta: pasta, lids: map[string]string{}, contatos: map[types.JID]types.ContactInfo{}, grupos: map[types.JID]string{},
-		reacoes: map[string]string{}, gruposLID: map[types.JID]bool{}, cdn: map[string][]byte{}}
+		reacoes: map[string]string{}, gruposLID: map[types.JID]bool{},
+		descricoes: map[types.JID]string{}, fotos: map[types.JID]string{}, cdn: map[string][]byte{}}
 	if _, err := os.Stat(f.arquivo()); err == nil {
 		f.estado.Pareado = true
 	}
@@ -443,6 +449,70 @@ func (f *Falso) GrupoPorLID(_ context.Context, grupo types.JID) (bool, error) {
 func (f *Falso) DefinirGrupoLID(grupo types.JID) {
 	f.mu.Lock()
 	f.gruposLID[grupo] = true
+	f.mu.Unlock()
+}
+
+func (f *Falso) Grupo(_ context.Context, grupo types.JID) (DadosGrupo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	nome, ok := f.grupos[grupo]
+	if !ok {
+		return DadosGrupo{}, whatsmeow.ErrGroupNotFound
+	}
+	return DadosGrupo{Nome: nome, Descricao: f.descricoes[grupo]}, nil
+}
+
+func (f *Falso) MudarNomeGrupo(_ context.Context, grupo types.JID, nome string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.registrar(EnvioFalso{Tipo: "grupo_nome", Chat: grupo, Texto: nome}); err != nil {
+		return err
+	}
+	f.grupos[grupo] = nome
+	return nil
+}
+
+func (f *Falso) MudarDescricaoGrupo(_ context.Context, grupo types.JID, _ DadosGrupo, descricao string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.registrar(EnvioFalso{Tipo: "grupo_descricao", Chat: grupo, Texto: descricao}); err != nil {
+		return err
+	}
+	f.descricoes[grupo] = descricao
+	return nil
+}
+
+func (f *Falso) MudarFotoGrupo(_ context.Context, grupo types.JID, jpeg []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.falharFoto > 0 {
+		f.falharFoto--
+		return "", ErrEnvioFalso
+	}
+	if err := f.registrar(EnvioFalso{Tipo: "grupo_foto", Chat: grupo, Midia: &MidiaFalsa{Dados: jpeg}}); err != nil {
+		return "", err
+	}
+	f.fotos[grupo] = fmt.Sprintf("foto-%d", len(f.envios))
+	return f.fotos[grupo], nil
+}
+
+func (f *Falso) FotoGrupoIgual(_ context.Context, grupo types.JID, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fotos[grupo] == id, nil
+}
+
+// FalharFotoGrupo faz as próximas n trocas de foto de grupo falharem.
+func (f *Falso) FalharFotoGrupo(n int) {
+	f.mu.Lock()
+	f.falharFoto = n
+	f.mu.Unlock()
+}
+
+// TrocarFotoPeloCelular simula o dono trocando a foto do grupo fora do hub.
+func (f *Falso) TrocarFotoPeloCelular(grupo types.JID) {
+	f.mu.Lock()
+	f.fotos[grupo] = "foto-do-celular"
 	f.mu.Unlock()
 }
 

@@ -49,6 +49,13 @@ Tudo em `internal/painel`, embutido no binário (sem etapa de build, sem framewo
 
 `internal/arquivos` guarda a mídia por conta (`<pasta da conta>/midia/<chat>/<id>_<nome>` e `uploads/<hex>/<nome>`, guardados 6 h com cota de 8 GB; em conta cifrada, `midia/<chat>/<id>` e `uploads/<hex>/arquivo`, com o nome dentro) e serve `/arquivos/d/<token>` (GET/HEAD/Range, `octet-stream` + `attachment` + CSP sandbox) e `/arquivos/u/<token>` (PUT/POST cru, uso único). Token de 256 bits só em memória, 30 min; o log leva só uma marca (hash curto). As tools ficam em `internal/mcp/arquivos.go` (`get_media`, `send_file`, `create_upload_url`). Nos testes, `subirCom` ajusta limites, relógio e a rede (`redeTeste`: DNS e endereços "públicos") do pacote; o falso tem uma CDN simulada (`PublicarMidia`, `Baixadas`, `EnvioFalso.Midia`).
 
+## Dados do grupo
+
+A tool `update_group` (`internal/mcp/grupo.go`) muda nome, descrição e ícone de um grupo. `internal/icone` desenha a foto (emoji sobre cor, 640 px) ou recorta a imagem dada: para o WhatsApp só existe a foto. Os emojis vêm de `emojis.zip`, gerado por `gerar.py` a partir da fonte Noto Color Emoji.
+
+- O que já está igual não vai ao WhatsApp, porque cada troca deixa um aviso na conversa. Para o ícone, a preferência `icone_grupo:<jid>` guarda o hash do JPEG e o ID da foto: mudar o desenho ou o codificador faz o próximo pedido reenviar uma vez.
+- `ICONE_AMOSTRAS=<pasta> go test ./internal/icone -run TestAmostras` grava ícones para conferir a olho.
+
 ## Chave da conta
 
 `internal/cofre` tranca e sela; `internal/identidade` é o cliente do provedor de login (OIDC), com o de mentira em `identidade/provedorteste`; `internal/oauth/chaves.go` cria a chave, abre pelo token e encerra a transição, e `internal/oauth/entrada.go` leva a pessoa ao provedor depois do Autorizar e a recebe em `/login/retorno` (atrás do SSO). O README explica o desenho.

@@ -363,6 +363,7 @@ func TestAnotacoesDasAcoes(t *testing.T) {
 		"react_to_message": {false, true, []string{"message_id"}},
 		"edit_message":     {true, true, []string{"message_id", "message"}},
 		"delete_message":   {true, true, []string{"message_id"}},
+		"update_group":     {true, true, []string{"chat_jid"}},
 	}
 	achadas := 0
 	for _, tool := range res.Tools {
@@ -402,8 +403,8 @@ func TestAnotacoesDasAcoes(t *testing.T) {
 			}
 		}
 	}
-	if achadas != 4 {
-		t.Fatalf("achei %d das 4 tools de ação", achadas)
+	if achadas != len(quero) {
+		t.Fatalf("achei %d das %d tools de ação", achadas, len(quero))
 	}
 }
 

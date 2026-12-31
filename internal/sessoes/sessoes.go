@@ -67,6 +67,18 @@ type Cliente interface {
 	// GrupoPorLID pergunta ao WhatsApp se o grupo endereça os participantes
 	// por LID (então a chave de uma reação leva o LID do remetente).
 	GrupoPorLID(ctx context.Context, grupo types.JID) (bool, error)
+	// Grupo pergunta ao WhatsApp o nome e a descrição atuais do grupo.
+	Grupo(ctx context.Context, grupo types.JID) (DadosGrupo, error)
+	// MudarNomeGrupo troca o nome do grupo.
+	MudarNomeGrupo(ctx context.Context, grupo types.JID, nome string) error
+	// MudarDescricaoGrupo troca a descrição do grupo ("" apaga). atual é o que
+	// Grupo devolveu: o WhatsApp exige o ID da descrição anterior.
+	MudarDescricaoGrupo(ctx context.Context, grupo types.JID, atual DadosGrupo, descricao string) error
+	// MudarFotoGrupo troca a foto do grupo por um JPEG quadrado e devolve o
+	// ID da foto nova.
+	MudarFotoGrupo(ctx context.Context, grupo types.JID, jpeg []byte) (string, error)
+	// FotoGrupoIgual diz se a foto do grupo ainda é a do ID dado.
+	FotoGrupoIgual(ctx context.Context, grupo types.JID, id string) (bool, error)
 	// EnviarMidia sobe o arquivo (lido em streaming de m.Conteudo) e manda a
 	// mensagem de mídia ao chat. Devolve o envio e o que foi subido, para
 	// quem chama gravar a mídia no mensagens.db.
@@ -74,6 +86,13 @@ type Cliente interface {
 	// BaixarMidia baixa e decifra a mídia de uma mensagem direto no arquivo
 	// destino, sem passar o arquivo inteiro pela memória.
 	BaixarMidia(ctx context.Context, m Midia, destino Destino) error
+}
+
+// DadosGrupo são os dados de um grupo que um membro pode mudar, fora a foto.
+type DadosGrupo struct {
+	Nome        string
+	Descricao   string
+	DescricaoID string
 }
 
 // Midia é o que o WhatsApp precisa para baixar a mídia de uma mensagem (os

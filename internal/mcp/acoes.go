@@ -122,7 +122,7 @@ func (s *Servico) usar(ctx context.Context, c *Chamada, acao string, f func(sess
 }
 
 // contarEnvio leva às métricas o resultado da chamada ao WhatsApp (acao:
-// texto, midia, reacao, edicao ou apagar). LID com telefone conhecido é
+// texto, midia, reacao, edicao, apagar ou grupo). LID com telefone conhecido é
 // classificado pela conversa do telefone, que é como o mensagens.db guarda.
 func (s *Servico) contarEnvio(ctx context.Context, c *Chamada, cli sessoes.Cliente, acao string, chat types.JID, err error) {
 	if s.o.Metricas == nil {
