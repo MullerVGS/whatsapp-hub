@@ -248,7 +248,7 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 	}
 	c.Chat = para.String()
 	// Sem conexão, nem baixa a URL.
-	if err := s.usar(ctx, c, "envio do arquivo", func(sessoes.Cliente) error { return nil }); err != nil {
+	if err := s.usarNoChat(ctx, c, "envio do arquivo", para, func(sessoes.Cliente) error { return nil }); err != nil {
 		return nil, err
 	}
 	a, err := s.o.Arquivos.Abrir(ctx, c.Conta.ID, arquivos.Fonte{
@@ -269,7 +269,10 @@ func (s *Servico) sendFile(ctx context.Context, c *Chamada, in argsSendFile) (*s
 	var chat string
 	var errGravar error
 	var md *mensagens.Midia
-	err = s.usar(ctx, c, "envio do arquivo", func(cli sessoes.Cliente) error {
+	err = s.usarNoChat(ctx, c, "envio do arquivo", para, func(cli sessoes.Cliente) error {
+		if err := barrarArquivo(ctx, c, cli, a); err != nil {
+			return err
+		}
 		e, sub, err := cli.EnviarMidia(ctx, para, env)
 		s.contarEnvio(ctx, c, cli, "midia", para, err)
 		if err != nil {

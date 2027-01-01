@@ -68,6 +68,9 @@ func migrar(db *sql.DB) error {
 			}
 		}
 	}
+	if err := migrarBloqueio(db); err != nil {
+		return err
+	}
 	if _, err := db.Exec(schemaTranscricoes); err != nil {
 		return err
 	}

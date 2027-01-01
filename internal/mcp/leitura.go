@@ -120,6 +120,9 @@ func searchContacts(ctx context.Context, c *Chamada, in argsSearchContacts) (*sd
 			b.WriteString(" · ")
 		}
 		b.WriteString(ident)
+		if ch.Bloqueada {
+			b.WriteString(" (" + marcaBloqueada + ")")
+		}
 	}
 	return Texto(b.String()), nil
 }
@@ -195,6 +198,9 @@ func getContactChats(ctx context.Context, c *Chamada, in argsContactChats) (*sdk
 		return nil, errors.New("jid vazio")
 	}
 	c.Chat = jid
+	if err := c.barrada(ctx, jid); err != nil {
+		return nil, err
+	}
 	limite := limiteOuPadrao(in.Limit, 20)
 	chats, err := c.Banco.ChatsDoContato(ctx, jid, limite, max(in.Page, 0)*limite)
 	if err != nil {
@@ -214,6 +220,8 @@ func getContactChats(ctx context.Context, c *Chamada, in argsContactChats) (*sdk
 	return Texto(b.String()), nil
 }
 
+const marcaBloqueada = "bloqueada para agentes"
+
 // linhaChat é a linha de um chat nas listas: "- Nome (individual) ·
 // chat_jid=… · última 15/12 23:57: prévia".
 func linhaChat(ch mensagens.Chat, comUltima, comJID bool) string {
@@ -225,11 +233,15 @@ func linhaChat(ch mensagens.Chat, comUltima, comJID bool) string {
 	if ch.Arquivada {
 		tipo += ", arquivada"
 	}
+	if ch.Bloqueada {
+		tipo += ", " + marcaBloqueada
+	}
 	fmt.Fprintf(&b, "- %s (%s)", ch.Nome, tipo)
 	if comJID {
 		fmt.Fprintf(&b, " · chat_jid=%s", ch.JID)
 	}
 	switch {
+	case ch.Bloqueada:
 	case ch.UltimaEm.IsZero():
 		b.WriteString(" · sem mensagens")
 	case comUltima && ch.Previa != "":
@@ -253,6 +265,9 @@ func getLastInteraction(ctx context.Context, c *Chamada, in argsLastInteraction)
 		return nil, errors.New("jid vazio")
 	}
 	c.Chat = jid
+	if err := c.barrada(ctx, jid); err != nil {
+		return nil, err
+	}
 	m, err := c.Banco.UltimaComContato(ctx, jid)
 	if errors.Is(err, mensagens.ErrNaoEncontrado) {
 		return Texto("Nenhuma mensagem com esse contato."), nil
@@ -291,6 +306,9 @@ func getMessageContext(ctx context.Context, c *Chamada, in argsMessageContext) (
 	ant, alvo, post, err := c.Banco.Contexto(ctx, c.Chat, id, max(in.Before, 0), max(in.After, 0))
 	if errors.Is(err, mensagens.ErrNaoEncontrado) {
 		return Texto("Nenhuma mensagem com esse message_id nesse chat."), nil
+	}
+	if errors.Is(err, mensagens.ErrBloqueada) {
+		return nil, errBloqueada
 	}
 	if err != nil {
 		return nil, errors.New("erro ao ler o contexto da mensagem")

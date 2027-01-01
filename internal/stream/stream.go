@@ -22,7 +22,8 @@ const PingPadrao = 25 * time.Second
 // sai como "id: <cursor>", "event: <tipo>", "data: <JSON>" (eventos.Quadro).
 // Sem Last-Event-ID, só o que chegar depois da conexão; com ele, tudo depois
 // daquele cursor (mais velho que a retenção começa do mais antigo que houver).
-// Buracos no cursor são o filtro de chats do token. 401 para token inválido
+// Buracos no cursor são o filtro de chats do token e as conversas bloqueadas
+// para agentes. 401 para token inválido
 // ou revogado.
 type Handler struct {
 	Tokens  *Tokens
@@ -123,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	relogio := time.NewTicker(ping)
 	defer relogio.Stop()
-	filtro := registro.Filtro{Chats: tk.Chats, SoInteiros: true, Limite: registro.LimiteMaximo}
+	filtro := registro.Filtro{Chats: tk.Chats, SoInteiros: true, SemBloqueadas: true, Limite: registro.LimiteMaximo}
 	for {
 		// Lê até o último cursor dado agora; o que passar no filtro sai, e o
 		// cursor avança até o teto mesmo sem nada para mandar.

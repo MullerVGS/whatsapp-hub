@@ -87,6 +87,8 @@ type Banco struct {
 	leitor *leitor
 	// soEnvelope deixa o que está trancado de fora, em vez de falhar.
 	soEnvelope bool
+	// paraAgentes esconde as conversas bloqueadas (ParaAgentes).
+	paraAgentes bool
 	// q é o banco ou, dentro de EmTransacao, a transação.
 	q consultas
 }

@@ -22,8 +22,9 @@ func (b *Banco) ChatsDoContato(ctx context.Context, jid string, lim, deslocament
 // UltimaComContato devolve a mensagem mais recente do contato ou do chat
 // individual com ele (ErrNaoEncontrado se não houver).
 func (b *Banco) UltimaComContato(ctx context.Context, jid string) (Mensagem, error) {
+	where := strings.Join(b.visiveis([]string{"m.chat_jid <> ?", "(m.chat_jid = ? OR m.sender = ?)"}), " AND ")
 	l, err := b.mensagens(ctx, selecaoMensagem+`
-		WHERE m.chat_jid <> ? AND (m.chat_jid = ? OR m.sender = ?)
+		WHERE `+where+`
 		ORDER BY m.timestamp DESC, m.pk DESC LIMIT 1`, Status, jid, jid)
 	if err != nil {
 		return Mensagem{}, err
@@ -79,7 +80,7 @@ type AtividadeChat struct {
 // Atividade devolve as conversas com mensagens no período, das mais
 // movimentadas às menos. status@broadcast fica de fora.
 func (b *Banco) Atividade(ctx context.Context, f FiltroAtividade) ([]AtividadeChat, error) {
-	where := []string{"m.chat_jid <> ?"}
+	where := b.visiveis([]string{"m.chat_jid <> ?"})
 	args := []any{Status}
 	if !f.Desde.IsZero() {
 		where = append(where, "m.timestamp >= ?")
@@ -175,7 +176,7 @@ func (b *Banco) Citacoes(ctx context.Context, termos []string, f FiltroCitacoes)
 	if b.cifra != nil {
 		return b.citacoesCifrado(ctx, termos, f)
 	}
-	where := []string{"m.chat_jid <> ?"}
+	where := b.visiveis([]string{"m.chat_jid <> ?"})
 	args := []any{Status}
 	if !f.Desde.IsZero() {
 		where = append(where, "m.timestamp >= ?")

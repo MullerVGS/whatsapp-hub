@@ -56,9 +56,14 @@ func (s *Servico) getNewMessages(ctx context.Context, c *Chamada, in argsNovas) 
 	if err != nil {
 		return nil, errors.New("since inválido: use ISO-8601, como 2026-12-15T18:30:00-03:00")
 	}
+	if c.Chat != "" {
+		if err := c.barrada(ctx, c.Chat); err != nil {
+			return nil, err
+		}
+	}
 	agora := time.Now()
 	f := registro.Filtro{
-		Tipos: []eventos.Tipo{eventos.TipoMensagem, eventos.TipoTranscricao}, SemViaAPI: true, Limite: maxNovas + 1,
+		Tipos: []eventos.Tipo{eventos.TipoMensagem, eventos.TipoTranscricao}, SemViaAPI: true, SemBloqueadas: true, Limite: maxNovas + 1,
 	}
 	if c.Chat != "" {
 		f.Chats = []string{c.Chat}
@@ -173,7 +178,7 @@ func mensagensDosEventos(ctx context.Context, b *mensagens.Banco, evs []eventos.
 		}
 		vistas[k] = true
 		m, err := b.Mensagem(ctx, e.ChatJID, e.MessageID)
-		if errors.Is(err, mensagens.ErrNaoEncontrado) {
+		if errors.Is(err, mensagens.ErrNaoEncontrado) || errors.Is(err, mensagens.ErrBloqueada) {
 			continue
 		}
 		if err != nil {

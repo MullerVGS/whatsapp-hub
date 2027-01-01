@@ -6,6 +6,9 @@
 // Remote-Email. Cada chamada de tool fica no log de ações da conta (pacote
 // acoes).
 //
+// O banco que elas recebem não lê as conversas que o dono bloqueou
+// (mensagens.Banco.ParaAgentes).
+//
 // Tools ficam num arquivo por grupo (conversas.go: list_chats e
 // list_messages; leitura.go: contatos, um chat, contexto, atividade e
 // citações; acoes.go: send_message, react_to_message, edit_message e

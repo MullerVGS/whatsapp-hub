@@ -51,7 +51,8 @@ type Painel struct {
 	// Eventos é o log de eventos (último evento e aviso do 463 no Início);
 	// nil esconde os dois.
 	Eventos *registro.Log
-	// Arquivos guarda os links de mídia, invalidados ao apagar a conta.
+	// Arquivos guarda os links de mídia, invalidados ao apagar a conta e ao
+	// bloquear uma conversa.
 	Arquivos *arqs.Servico
 	// Transcreve diz que o serviço transcreve áudios; sem isso, Ajustes não
 	// mostra a chave.
@@ -68,6 +69,8 @@ func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
 	mux.HandleFunc("GET /ajustes/confirmacao", p.OutrosConfirmacao)
 	mux.HandleFunc("POST /ajustes/confirmacao", p.MarcarConfirmacao)
+	mux.HandleFunc("GET /ajustes/bloqueio", p.OutrosBloqueio)
+	mux.HandleFunc("POST /ajustes/bloqueio", p.MarcarBloqueio)
 	mux.HandleFunc("POST /ajustes/transcricao", p.MarcarTranscricao)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
@@ -177,7 +180,8 @@ type dadosInicio struct {
 type dadosAjustes struct {
 	Sessao      vistaSessao
 	Transcricao *vistaTranscricao
-	Confirmacao vistaConfirmacao
+	Confirmacao vistaChats
+	Bloqueio    vistaChats
 	Tokens      vistaTokens
 	Apagar      vistaApagar
 }
@@ -217,7 +221,7 @@ func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// Ajustes reúne conta, confirmação automática, tokens de stream e sessão (desparear).
+// Ajustes reúne conta, conversas bloqueadas, confirmação automática, tokens de stream e sessão (desparear).
 func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {

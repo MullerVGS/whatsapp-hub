@@ -10,6 +10,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/MullerVGS/whatsapp-hub/internal/arquivos"
 	"github.com/MullerVGS/whatsapp-hub/internal/eventos"
 	"github.com/MullerVGS/whatsapp-hub/internal/ingestao"
 	"github.com/MullerVGS/whatsapp-hub/internal/mensagens"
@@ -93,6 +94,7 @@ var (
 	errEditarAlheia   = errors.New("só dá para editar mensagem enviada por esta conta")
 	errApagarAlheia   = errors.New("só dá para apagar para todos mensagem enviada por esta conta")
 	errRemetenteVazio = errors.New("não sei quem mandou esta mensagem no grupo; não dá para reagir")
+	errBloqueada      = errors.New("o dono da conta bloqueou esta conversa para agentes: as mensagens chegam, mas nenhum agente lê nem envia nela; só o dono desbloqueia, em Ajustes, no painel")
 	errDesconectada   = errors.New("a conta não está conectada ao WhatsApp agora; confira o painel e tente de novo")
 )
 
@@ -119,6 +121,61 @@ func (s *Servico) usar(ctx context.Context, c *Chamada, acao string, f func(sess
 	// O erro do whatsmeow pode trazer JID: só o tipo vai para o log do processo.
 	s.o.Log.Warn("mcp: envio falhou", "conta", c.Conta.ID, "acao", acao, "tipo_erro", fmt.Sprintf("%T", err))
 	return fmt.Errorf("o WhatsApp não completou o %s; tente de novo", acao)
+}
+
+// usarNoChat é usar para o que age numa conversa: recusa a bloqueada.
+func (s *Servico) usarNoChat(ctx context.Context, c *Chamada, acao string, chat types.JID, f func(sessoes.Cliente) error) error {
+	return s.usar(ctx, c, acao, func(cli sessoes.Cliente) error {
+		if err := barrar(ctx, c, cli, chat); err != nil {
+			return err
+		}
+		return f(cli)
+	})
+}
+
+// barrar recusa a conversa bloqueada, dada pelo telefone ou pelo LID.
+func barrar(ctx context.Context, c *Chamada, cli sessoes.Cliente, chat types.JID) error {
+	jids := []types.JID{chat}
+	switch chat.Server {
+	case types.HiddenUserServer:
+		if tel, ok := cli.Agenda().TelefoneDoLID(ctx, chat); ok {
+			jids = append(jids, tel)
+		}
+	case types.DefaultUserServer:
+		if lid, ok := cli.Agenda().LIDDoTelefone(ctx, chat); ok {
+			jids = append(jids, lid)
+		}
+	}
+	for _, j := range jids {
+		if err := c.barrada(ctx, j.ToNonAD().String()); err != nil {
+			return erroAcao{err}
+		}
+	}
+	return nil
+}
+
+// barrarArquivo recusa mandar adiante a mídia de uma conversa bloqueada.
+func barrarArquivo(ctx context.Context, c *Chamada, cli sessoes.Cliente, a *arquivos.Arquivo) error {
+	if a.Chat() == "" {
+		return nil
+	}
+	chat, err := types.ParseJID(a.Chat())
+	if err != nil {
+		return erroAcao{errChatInvalido}
+	}
+	return barrar(ctx, c, cli, chat)
+}
+
+// barrada recusa a conversa (ou o contato) que o dono bloqueou para agentes.
+func (c *Chamada) barrada(ctx context.Context, jid string) error {
+	sim, err := c.Banco.Bloqueada(ctx, jid)
+	if err != nil {
+		return errors.New("erro ao conferir se a conversa está bloqueada")
+	}
+	if sim {
+		return errBloqueada
+	}
+	return nil
 }
 
 // contarEnvio leva às métricas o resultado da chamada ao WhatsApp (acao:
@@ -157,7 +214,7 @@ func (s *Servico) sendMessage(ctx context.Context, c *Chamada, in argsSendMessag
 	var enviada sessoes.Enviada
 	var chat string
 	var errGravar error
-	err = s.usar(ctx, c, "envio", func(cli sessoes.Cliente) error {
+	err = s.usarNoChat(ctx, c, "envio", para, func(cli sessoes.Cliente) error {
 		var err error
 		enviada, err = cli.EnviarTexto(ctx, para, in.Message)
 		s.contarEnvio(ctx, c, cli, "texto", para, err)
@@ -235,6 +292,9 @@ func alvo(ctx context.Context, c *Chamada, id, chatJID string) (mensagens.Mensag
 	if errors.Is(err, mensagens.ErrNaoEncontrado) {
 		return mensagens.Mensagem{}, types.JID{}, errNaoEncontrada
 	}
+	if errors.Is(err, mensagens.ErrBloqueada) {
+		return mensagens.Mensagem{}, types.JID{}, errBloqueada
+	}
 	if err != nil {
 		return mensagens.Mensagem{}, types.JID{}, errors.New("erro ao ler a mensagem")
 	}
@@ -258,7 +318,7 @@ func (s *Servico) reactToMessage(ctx context.Context, c *Chamada, in argsReact) 
 // reagir manda a reação (ou a remove com "") à mensagem m do chat; o
 // read_and_confirm (ticket 10) reaproveita.
 func (s *Servico) reagir(ctx context.Context, c *Chamada, m mensagens.Mensagem, chat types.JID, reacao string) error {
-	err := s.usar(ctx, c, "envio da reação", func(cli sessoes.Cliente) error {
+	err := s.usarNoChat(ctx, c, "envio da reação", chat, func(cli sessoes.Cliente) error {
 		remetente, err := remetenteDaChave(ctx, cli, m, chat)
 		if err != nil {
 			return erroAcao{err}
@@ -325,7 +385,7 @@ func (s *Servico) editMessage(ctx context.Context, c *Chamada, in argsEdit) (*sd
 	if idade := time.Since(m.Em); idade > JanelaEdicao {
 		return nil, fmt.Errorf("o WhatsApp só permite editar nos primeiros 15 minutos (enviada há %s)", idadeLegivel(idade))
 	}
-	if err := s.usar(ctx, c, "envio da edição", func(cli sessoes.Cliente) error {
+	if err := s.usarNoChat(ctx, c, "envio da edição", chat, func(cli sessoes.Cliente) error {
 		err := cli.Editar(ctx, chat, m.ID, in.Message)
 		s.contarEnvio(ctx, c, cli, "edicao", chat, err)
 		return err
@@ -351,7 +411,7 @@ func (s *Servico) deleteMessage(ctx context.Context, c *Chamada, in argsDelete) 
 	if idade := time.Since(m.Em); idade > JanelaApagar {
 		return nil, fmt.Errorf("o WhatsApp só permite apagar para todos por cerca de 2 dias (enviada há %s)", idadeLegivel(idade))
 	}
-	if err := s.usar(ctx, c, "pedido para apagar", func(cli sessoes.Cliente) error {
+	if err := s.usarNoChat(ctx, c, "pedido para apagar", chat, func(cli sessoes.Cliente) error {
 		err := cli.Apagar(ctx, chat, m.ID)
 		s.contarEnvio(ctx, c, cli, "apagar", chat, err)
 		return err

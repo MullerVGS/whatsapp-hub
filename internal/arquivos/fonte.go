@@ -170,6 +170,15 @@ func (a *Arquivo) abrir() (io.ReadCloser, error) {
 	return a.disco.Abrir()
 }
 
+// Chat é a conversa de onde veio a mídia ("" se não é mídia de conversa).
+func (a *Arquivo) Chat() string {
+	partes := strings.Split(a.disco.Rel, "/")
+	if len(partes) < 3 || partes[0] != PastaMidia {
+		return ""
+	}
+	return partes[1]
+}
+
 // Fechar apaga o arquivo baixado de URL.
 func (a *Arquivo) Fechar() {
 	if a.temporario && a.disco.abs != "" {

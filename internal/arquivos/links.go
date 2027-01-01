@@ -85,6 +85,19 @@ func (s *Servico) EsquecerConta(conta string) {
 	}
 }
 
+// EsquecerChat invalida os links de download da mídia de uma conversa (ao
+// bloqueá-la para agentes).
+func (s *Servico) EsquecerChat(conta, chat string) {
+	pasta := PastaMidia + "/" + nomeDePasta(chat) + "/"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for t, l := range s.links {
+		if l.conta == conta && l.tipo == linkDownload && strings.HasPrefix(l.arquivo.Rel, pasta) {
+			delete(s.links, t)
+		}
+	}
+}
+
 // pegar devolve o link válido do tipo; chame com s.mu.
 func (s *Servico) pegar(token string, tipo tipoLink) *link {
 	if !reToken.MatchString(token) {

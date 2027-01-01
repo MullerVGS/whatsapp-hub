@@ -22,7 +22,8 @@ func registrarConversas(s *Servico, srv *sdk.Server) {
 		Nome: "list_chats",
 		Descricao: "List WhatsApp chats, most recently active first, with each chat's JID " +
 			"(use it as chat_jid in other tools) and its last message. Times are in Brasília time. " +
-			"Status updates (status@broadcast) are left out.",
+			"Status updates (status@broadcast) are left out. Chats the owner blocked for agents show only the name: " +
+			"no tool reads them or sends to them.",
 		Anotacoes: Leitura(),
 		Padroes:   map[string]any{"limit": 20, "page": 0, "include_last_message": true, "sort_by": "last_active", "kind": "all"},
 		Opcoes:    map[string][]any{"sort_by": {"last_active", "name"}, "kind": {"all", "group", "direct"}},
@@ -120,6 +121,12 @@ func listMessages(ctx context.Context, c *Chamada, in argsListMessages) (*sdk.Ca
 	if !depois.IsZero() {
 		// after é exclusivo, como no fork; o banco guarda segundos.
 		f.Desde = time.Unix(depois.Unix()+1, 0)
+	}
+
+	for _, jid := range []string{f.ChatJID, f.Remetente} {
+		if err := c.barrada(ctx, jid); err != nil {
+			return nil, err
+		}
 	}
 
 	var achadas []mensagens.Mensagem

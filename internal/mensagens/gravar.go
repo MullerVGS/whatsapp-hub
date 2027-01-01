@@ -188,17 +188,18 @@ func (b *Banco) Reconciliar(ctx context.Context, mapaLID, nomes map[string]strin
 
 		var nome sql.NullString
 		var ultima sql.NullInt64
-		var arquivada bool
-		err := tx.QueryRowContext(ctx, `SELECT name, last_message_time, archived FROM chats WHERE jid = ?`, lidJID).
-			Scan(&nome, &ultima, &arquivada)
+		var arquivada, bloqueada bool
+		err := tx.QueryRowContext(ctx, `SELECT name, last_message_time, archived, bloqueada FROM chats WHERE jid = ?`, lidJID).
+			Scan(&nome, &ultima, &arquivada, &bloqueada)
 		switch {
 		case err == nil:
-			if _, err := tx.ExecContext(ctx, `INSERT INTO chats (jid, name, last_message_time, archived) VALUES (?, ?, ?, ?)
+			if _, err := tx.ExecContext(ctx, `INSERT INTO chats (jid, name, last_message_time, archived, bloqueada) VALUES (?, ?, ?, ?, ?)
 				ON CONFLICT(jid) DO UPDATE SET
 					name = CASE WHEN COALESCE(chats.name, '') = '' THEN excluded.name ELSE chats.name END,
 					last_message_time = MAX(COALESCE(chats.last_message_time, 0), COALESCE(excluded.last_message_time, 0)),
-					archived = MAX(chats.archived, excluded.archived)`,
-				pnJID, nome, ultima, arquivada); err != nil {
+					archived = MAX(chats.archived, excluded.archived),
+					bloqueada = MAX(chats.bloqueada, excluded.bloqueada)`,
+				pnJID, nome, ultima, arquivada, bloqueada); err != nil {
 				return res, err
 			}
 			// A mesma mensagem pode estar nos dois chats: fica a do número, com o nome do lado LID se faltava.

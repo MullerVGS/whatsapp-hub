@@ -32,6 +32,12 @@ Sem o transcritor, os áudios esperam na fila e o resto funciona. Falhou três v
 | `TRANSCRICAO_TEMP` | Pasta dos áudios em trânsito no hub, esvaziada ao subir. |
 | `WHISPER_THREADS`, `WHISPER_IDIOMA` | No transcritor: threads (3) e idioma falado (`pt`). |
 
+## Conversas bloqueadas
+
+Em Ajustes › Conversas bloqueadas, o dono escolhe pessoas e grupos que nenhum agente lê nem usa para enviar. As mensagens continuam chegando e ficam guardadas; ao desbloquear, tudo volta a ser lido. Os agentes veem só o nome da conversa, com a marca "bloqueada para agentes", e não têm como desbloquear. Vale também para o `/stream`, e os links de mídia já dados param de funcionar.
+
+O bloqueio é da conversa: o que a pessoa escreve num grupo continua visível, a menos que o grupo também seja bloqueado. O que um agente já leu antes do bloqueio não é desfeito.
+
 ## Chave da conta
 
 Cada conta tem um par de chaves X25519, com que o conteúdo é guardado cifrado e só abre na chamada de um agente (ver "Conteúdo cifrado").

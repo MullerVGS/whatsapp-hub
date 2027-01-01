@@ -113,6 +113,9 @@ func (s *Servico) readAndConfirm(ctx context.Context, c *Chamada, in argsConfirm
 	if err != nil {
 		return nil, errors.New("since inválido: use ISO-8601, como 2026-12-15T18:30:00-03:00")
 	}
+	if err := c.barrada(ctx, chat); err != nil {
+		return nil, err
+	}
 	liberado, err := confirmacao.Liberado(ctx, c.Banco, chat)
 	if err != nil {
 		s.o.Log.Error("mcp: ler chats de confirmação", "conta", c.Conta.ID, "erro", err)

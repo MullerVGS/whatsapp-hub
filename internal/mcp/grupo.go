@@ -94,14 +94,14 @@ func (s *Servico) updateGroup(ctx context.Context, c *Chamada, in argsUpdateGrou
 	case temEmoji:
 		foto, err = icone.DeEmoji(in.IconEmoji, in.IconColor)
 	case temImagem:
-		foto, err = s.iconeDeArquivo(ctx, c, in)
+		foto, err = s.iconeDeArquivo(ctx, c, grupo, in)
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	var mudou, igual []string
-	err = s.usar(ctx, c, "ajuste do grupo", func(cli sessoes.Cliente) error {
+	err = s.usarNoChat(ctx, c, "ajuste do grupo", grupo, func(cli sessoes.Cliente) error {
 		atual, err := cli.Grupo(ctx, grupo)
 		if err != nil {
 			return erroGrupo(err)
@@ -177,12 +177,12 @@ func (s *Servico) updateGroup(ctx context.Context, c *Chamada, in argsUpdateGrou
 	return Texto(txt + " · chat_jid=" + grupo.String()), nil
 }
 
-func (s *Servico) iconeDeArquivo(ctx context.Context, c *Chamada, in argsUpdateGroup) ([]byte, error) {
+func (s *Servico) iconeDeArquivo(ctx context.Context, c *Chamada, grupo types.JID, in argsUpdateGroup) ([]byte, error) {
 	if s.o.Arquivos == nil {
 		return nil, errSemArquivos
 	}
 	// Sem conexão, nem baixa a URL.
-	if err := s.usar(ctx, c, "ajuste do grupo", func(sessoes.Cliente) error { return nil }); err != nil {
+	if err := s.usarNoChat(ctx, c, "ajuste do grupo", grupo, func(sessoes.Cliente) error { return nil }); err != nil {
 		return nil, err
 	}
 	a, err := s.o.Arquivos.Abrir(ctx, c.Conta.ID, arquivos.Fonte{
@@ -192,6 +192,9 @@ func (s *Servico) iconeDeArquivo(ctx context.Context, c *Chamada, in argsUpdateG
 		return nil, err
 	}
 	defer a.Fechar()
+	if err := s.usar(ctx, c, "ajuste do grupo", func(cli sessoes.Cliente) error { return barrarArquivo(ctx, c, cli, a) }); err != nil {
+		return nil, err
+	}
 	return a.Icone()
 }
 

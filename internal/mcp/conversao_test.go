@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -184,6 +185,10 @@ func diferenca(a, b string) string {
 // Cifra, desfaz e cifra de novo com mensagens chegando o tempo todo.
 func TestConverterNoArNaoPerdeNemMudaNada(t *testing.T) {
 	c := contaParaConverter(t)
+	const bloqueada = "5527900000088@s.whatsapp.net"
+	if err := errors.Join(c.banco(t).GravarChat(t.Context(), bloqueada, "Yara", seg(0)), c.banco(t).DefinirBloqueada(t.Context(), bloqueada, true)); err != nil {
+		t.Fatal(err)
+	}
 	antes := c.respostas(t, c.antigo)
 	if n := len(c.legiveis(t)); n < 3 {
 		t.Fatalf("a conta aberta devia ter conteúdo legível no banco e nos arquivos: %d lugares", n)
@@ -226,6 +231,9 @@ func TestConverterNoArNaoPerdeNemMudaNada(t *testing.T) {
 		}
 		if r.Mensagens < 15 || r.Conversas < 6 || r.Arquivos < 2 {
 			t.Errorf("%s: %+v", p.nome, r)
+		}
+		if l, err := c.banco(t).Bloqueadas(t.Context()); err != nil || len(l) != 1 || l[0] != bloqueada {
+			t.Fatalf("%s: bloqueadas = %v %v", p.nome, l, err)
 		}
 		if c.banco(t).Cifrado() != p.cifrada {
 			t.Fatalf("%s: cifrado = %v", p.nome, !p.cifrada)

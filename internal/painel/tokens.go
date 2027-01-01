@@ -257,6 +257,7 @@ func (p *Painel) paginaAjustesCom(w http.ResponseWriter, r *http.Request, c cont
 func (p *Painel) paginaAjustesTudo(w http.ResponseWriter, r *http.Request, status int, c contas.Conta, v vistaSessao, t vistaTokens, a vistaApagar) {
 	p.renderizarStatus(w, status, "ajustes", Pagina{Titulo: "Ajustes", Secao: SecaoAjustes, Conta: c, Dados: dadosAjustes{
 		Transcricao: p.vistaTranscricao(r.Context(), c.ID),
-		Sessao:      v, Tokens: t, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")), Apagar: a,
+		Sessao:      v, Tokens: t, Confirmacao: p.vistaConfirmacao(r.Context(), c.ID, r.URL.Query().Get("q")),
+		Bloqueio: p.vistaBloqueio(r.Context(), c.ID, r.URL.Query().Get(parametroDaBusca(blocoBloqueio))), Apagar: a,
 	}})
 }

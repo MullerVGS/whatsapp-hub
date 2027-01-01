@@ -19,6 +19,8 @@ type Chat struct {
 	Nome      string
 	Grupo     bool
 	Arquivada bool
+	// Bloqueada para agentes: para eles, vem sem UltimaEm e sem Previa.
+	Bloqueada bool
 	// UltimaEm é a hora da última mensagem (zero se nenhuma).
 	UltimaEm time.Time
 	// Previa é a última mensagem numa linha, já no formato único (sem corte).
@@ -119,7 +121,7 @@ const ordemRecentes = "c.last_message_time IS NULL, c.last_message_time DESC, c.
 // chats escolhe as conversas antes de buscar a última mensagem de cada uma:
 // where e ordem só usam colunas de c.
 func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]Chat, error) {
-	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.last_message_time,
+	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.archived, c.bloqueada, c.last_message_time,
 			u.content, u.media_type, u.filename, u.sender, u.sender_name, u.is_from_me, s.name,
 			COALESCE(u.seconds, 0), COALESCE(t.estado, ''), COALESCE(t.texto, ''),
 			COALESCE(u.id, ''), u.caixa_texto, u.caixa_midia, t.caixa
@@ -146,7 +148,7 @@ func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]
 	var linhas []linha
 	for rows.Next() {
 		var l linha
-		if err := rows.Scan(&l.c.JID, &l.c.Nome, &l.c.Arquivada, &l.ultima, &l.texto, &l.tipo, &l.arquivo,
+		if err := rows.Scan(&l.c.JID, &l.c.Nome, &l.c.Arquivada, &l.c.Bloqueada, &l.ultima, &l.texto, &l.tipo, &l.arquivo,
 			&l.rem, &l.nomeEnviado, &l.deMim, &l.nomeRem, &l.segundos, &l.estado, &l.transcrito,
 			&l.idUltima, &l.cx.texto, &l.cx.midia, &l.cx.transcricao); err != nil {
 			return nil, err
@@ -160,7 +162,9 @@ func (b *Banco) chats(ctx context.Context, where, ordem string, args ...any) ([]
 	var lista []Chat
 	for _, l := range linhas {
 		c := l.c
-		if b.cifra != nil {
+		if b.paraAgentes && c.Bloqueada {
+			l.ultima.Valid, l.texto.Valid = false, false
+		} else if b.cifra != nil {
 			// Sem a chave a lista sai com os nomes e sem a prévia.
 			if b.leitor == nil {
 				l.texto.Valid = false
@@ -199,7 +203,7 @@ const selecaoMensagem = `SELECT m.id, m.chat_jid, m.sender, COALESCE(m.sender_na
 		m.media_key, m.file_sha256, m.file_enc_sha256, m.file_length,
 		m.voice, m.seconds, COALESCE(t.estado, ''), COALESCE(t.texto, ''),
 		COALESCE(c.name, ''), COALESCE(s.name, ''),
-		m.caixa_texto, m.caixa_midia, t.caixa
+		m.caixa_texto, m.caixa_midia, t.caixa, c.bloqueada
 	FROM messages m
 	JOIN chats c ON c.jid = m.chat_jid
 	LEFT JOIN chats s ON s.jid = m.sender
@@ -219,7 +223,7 @@ func novaTranscricao(estado EstadoTranscricao, texto string) *Transcricao {
 
 // Mensagens devolve as mensagens mais recentes do filtro, em ordem cronológica.
 func (b *Banco) Mensagens(ctx context.Context, f FiltroMensagens) ([]Mensagem, error) {
-	where, args := filtroSQL(f)
+	where, args := b.filtroSQL(f)
 	args = append(args, limite(f.Limite, 20), max(f.Deslocamento, 0))
 	if f.MaisAntigas {
 		l, err := b.mensagens(ctx, selecaoMensagem+` WHERE `+where+`
@@ -243,7 +247,7 @@ func (b *Banco) Buscar(ctx context.Context, texto string, f FiltroMensagens) ([]
 	if q == "" {
 		return nil, ErrBuscaVazia
 	}
-	where, args := filtroSQL(f)
+	where, args := b.filtroSQL(f)
 	if b.cifra != nil {
 		return b.buscarCifrado(ctx, texto, where, args, f)
 	}
@@ -255,7 +259,8 @@ func (b *Banco) Buscar(ctx context.Context, texto string, f FiltroMensagens) ([]
 		ORDER BY m.timestamp DESC, m.pk DESC LIMIT ? OFFSET ?`, args...)
 }
 
-// Mensagem devolve uma mensagem pelo chat e ID, com os dados da mídia.
+// Mensagem devolve uma mensagem pelo chat e ID, com os dados da mídia. Para
+// agentes, a de conversa bloqueada dá ErrBloqueada.
 func (b *Banco) Mensagem(ctx context.Context, chatJID, id string) (Mensagem, error) {
 	l, err := b.mensagens(ctx, selecaoMensagem+` WHERE m.chat_jid = ? AND m.id = ? LIMIT 1`, chatJID, id)
 	if err != nil {
@@ -267,8 +272,8 @@ func (b *Banco) Mensagem(ctx context.Context, chatJID, id string) (Mensagem, err
 	return l[0], nil
 }
 
-func filtroSQL(f FiltroMensagens) (string, []any) {
-	where := []string{"1=1"}
+func (b *Banco) filtroSQL(f FiltroMensagens) (string, []any) {
+	where := b.visiveis([]string{"1=1"})
 	var args []any
 	if f.ChatJID != "" {
 		where = append(where, "m.chat_jid = ?")
@@ -306,6 +311,7 @@ func (b *Banco) mensagens(ctx context.Context, q string, args ...any) ([]Mensage
 		estado     EstadoTranscricao
 		transcrito string
 		cx         caixas
+		bloqueada  bool
 	}
 	var linhas []linha
 	for rows.Next() {
@@ -315,8 +321,11 @@ func (b *Banco) mensagens(ctx context.Context, q string, args ...any) ([]Mensage
 			&m.DeMim, &m.ViaAPI, &md.Tipo, &md.Arquivo, &md.Mimetype, &md.URL, &md.DirectPath,
 			&md.MediaKey, &md.FileSHA256, &md.FileEncSHA256, &md.Tamanho,
 			&md.Voz, &md.Segundos, &l.estado, &l.transcrito, &m.ChatNome, &l.nomeRem,
-			&l.cx.texto, &l.cx.midia, &l.cx.transcricao); err != nil {
+			&l.cx.texto, &l.cx.midia, &l.cx.transcricao, &l.bloqueada); err != nil {
 			return nil, err
+		}
+		if b.paraAgentes && l.bloqueada {
+			return nil, ErrBloqueada
 		}
 		linhas = append(linhas, l)
 	}

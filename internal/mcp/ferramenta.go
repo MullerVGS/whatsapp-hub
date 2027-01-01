@@ -21,7 +21,7 @@ import (
 type Chamada struct {
 	Conta     contas.Conta
 	ClienteID string
-	// Banco é o mensagens.db da conta do token.
+	// Banco é o mensagens.db da conta do token, sem as conversas bloqueadas.
 	Banco *mensagens.Banco
 	// Chat é o chat sobre o qual a tool agiu, para o log de ações; a tool
 	// preenche quando houver um.
@@ -126,7 +126,7 @@ func (s *Servico) rodar(ctx context.Context, req *sdk.CallToolRequest, nome stri
 func (s *Servico) rodarCom(ctx context.Context, req *sdk.CallToolRequest, nome string, a oauth.Acesso, b *mensagens.Banco, inicio time.Time,
 	f func(*Chamada) (*sdk.CallToolResult, error)) (res *sdk.CallToolResult, err error) {
 	// A chave que veio no token vive só nesta chamada.
-	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b.ComChave(a.Privada), Base: baseDe(req)}
+	c := &Chamada{Conta: a.Conta, ClienteID: a.ClienteID, Banco: b.ComChave(a.Privada).ParaAgentes(), Base: baseDe(req)}
 	defer func() {
 		if p := recover(); p != nil {
 			s.o.Log.Error("mcp: pânico na tool", "tool", nome, "conta", a.Conta.ID, "panico", fmt.Sprint(p))

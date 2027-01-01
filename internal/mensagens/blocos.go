@@ -317,6 +317,19 @@ func (b *Banco) blocosDe(ctx context.Context, pks []int64, where string, args []
 	return bloco, rows.Err()
 }
 
+// filtroDosBlocos é vazio se não há o que esconder: as entradas bastam, e
+// conferir pula a consulta.
+func (b *Banco) filtroDosBlocos(ctx context.Context) (string, error) {
+	if !b.paraAgentes {
+		return "", nil
+	}
+	l, err := b.Bloqueadas(ctx)
+	if err != nil || len(l) == 0 {
+		return "", err
+	}
+	return semBloqueadas, nil
+}
+
 func (b *Banco) buscarCifrado(ctx context.Context, texto, where string, args []any, f FiltroMensagens) ([]Mensagem, error) {
 	qs := palavrasDaBusca(texto)
 	for i := range qs {
@@ -335,7 +348,10 @@ func (b *Banco) buscarCifrado(ctx context.Context, texto, where string, args []a
 	}
 	if f.ChatJID == "" && f.Remetente == "" {
 		// Só período e status, que as entradas já dizem.
-		where, args = "", nil
+		if where, err = b.filtroDosBlocos(ctx); err != nil {
+			return nil, err
+		}
+		args = nil
 		if !f.IncluirStatus {
 			cs = slices.DeleteFunc(cs, func(c candidato) bool { return c.tipo == chatStatus })
 		}
@@ -360,6 +376,10 @@ func (b *Banco) buscarCifrado(ctx context.Context, texto, where string, args []a
 func (b *Banco) citacoesCifrado(ctx context.Context, termos []string, f FiltroCitacoes) (Citacoes, error) {
 	res := Citacoes{PorTermo: make([]int, len(termos))}
 	total := map[int64]candidato{}
+	where, err := b.filtroDosBlocos(ctx)
+	if err != nil {
+		return res, err
+	}
 	// Os termos vão numa máscara de 64 bits.
 	for ini := 0; ini < len(termos); ini += 64 {
 		grupo := termos[ini:min(ini+64, len(termos))]
@@ -383,7 +403,7 @@ func (b *Banco) citacoesCifrado(ctx context.Context, termos []string, f FiltroCi
 		cs = slices.DeleteFunc(cs, func(c candidato) bool {
 			return c.tipo == chatStatus || f.Tipo == "grupo" && c.tipo != chatGrupo || f.Tipo == "individual" && c.tipo == chatGrupo
 		})
-		if cs, err = b.conferir(ctx, cs, "", nil); err != nil {
+		if cs, err = b.conferir(ctx, cs, where, nil); err != nil {
 			return Citacoes{}, err
 		}
 		for _, c := range cs {
@@ -404,7 +424,6 @@ func (b *Banco) citacoesCifrado(ctx context.Context, termos []string, f FiltroCi
 		l = append(l, c)
 	}
 	slices.SortFunc(l, func(x, y candidato) int { return cmp.Or(cmp.Compare(y.em, x.em), cmp.Compare(y.pk, x.pk)) })
-	var err error
 	res.Mensagens, err = b.porPK(ctx, l[:min(len(l), limite(f.Limite, 100))])
 	return res, err
 }

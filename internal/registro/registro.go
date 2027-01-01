@@ -262,6 +262,8 @@ type Filtro struct {
 	SemViaAPI bool
 	// SemStatus tira status@broadcast.
 	SemStatus bool
+	// SemBloqueadas tira as conversas que o dono bloqueou para agentes.
+	SemBloqueadas bool
 	// Desde: só eventos com horário (da mensagem ou da sessão) a partir daí.
 	Desde time.Time
 	// Ate: só cursores até este (inclusive); 0 = sem teto.
@@ -312,6 +314,11 @@ func (l *Log) Depois(ctx context.Context, contaID string, cursor int64, f Filtro
 	if f.SemStatus {
 		where = append(where, "chat_jid <> ?")
 		args = append(args, mensagens.Status)
+	}
+	if f.SemBloqueadas {
+		// Conversa @lid que sumiu foi juntada à do telefone, que pode estar bloqueada.
+		where = append(where, "chat_jid NOT IN (SELECT jid FROM chats WHERE bloqueada = 1)",
+			"(chat_jid NOT LIKE '%@lid' OR chat_jid IN (SELECT jid FROM chats))")
 	}
 	if !f.Desde.IsZero() {
 		where = append(where, "horario >= ?")
