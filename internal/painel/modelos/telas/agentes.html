@@ -1,6 +1,8 @@
 {{define "conteudo"}}
 {{template "cabecalho-secao" (dict "Titulo" "Agentes")}}
 
+<div class="colunas colunas-agentes">
+<div class="coluna">
 <div id="com-acesso">{{template "com-acesso" .Dados.ComAcesso}}</div>
 
 <section class="cartao" aria-labelledby="conectar">
@@ -9,7 +11,10 @@
 {{template "copiar" (dict "Valor" .Dados.URLMCP "Rotulo" "endereço do MCP")}}
 </section>
 
+</div>
+
 <div id="acoes">{{template "acoes" .Dados.Acoes}}</div>
+</div>
 {{end}}
 
 {{/* acoes: bloco "O que fizeram", trocado pelo htmx nas pílulas (GET /agentes/acoes). Recebe painel.vistaAcoes. */}}
@@ -22,12 +27,13 @@
 </div>
 </div>
 {{range .Itens}}<div class="acao" data-tool="{{.Tool}}">
-<span class="acao-hora">{{.Hora}}</span>
+<span class="avatar acao-icone{{if .Escrita}} acao-icone-escrita{{end}}" aria-hidden="true">{{template "icone" (or (and .Escrita "envio") "leitura")}}</span>
 <span class="acao-corpo">
+<span class="acao-nome">{{acao .Tool}}</span>
 <code class="acao-tool{{if .Escrita}} acao-escrita{{end}}">{{.Tool}}</code>{{if .Escrita}}<span class="oculto-visual"> (escrita)</span>{{end}}
 <span class="acao-apoio">{{.Quem}}{{with .Chat}} · {{.}}{{end}}</span>
 </span>
-<span class="acao-resultado {{if .Sucesso}}acao-ok{{else}}acao-erro{{end}}">{{if .Sucesso}}ok{{else}}erro{{end}}</span>
+<span class="acao-lado"><span class="acao-hora">{{.Hora}}</span><span class="acao-resultado {{if .Sucesso}}acao-ok{{else}}acao-erro{{end}}">{{if .Sucesso}}ok{{else}}erro{{end}}</span></span>
 </div>
 {{else}}{{if .SoEscritas}}{{template "vazio" (dict
   "Compacto" true

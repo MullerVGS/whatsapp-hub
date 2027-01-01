@@ -9,6 +9,7 @@ package mensagens
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -17,8 +18,17 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
+
+// sem_acento(texto) serve à busca de conversas pelo nome: o LOWER do SQLite só
+// conhece ASCII.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("sem_acento", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		s, _ := args[0].(string)
+		return semAcento(s), nil
+	})
+}
 
 // Arquivo é o banco de mensagens dentro da pasta da conta.
 const Arquivo = "mensagens.db"

@@ -6,7 +6,7 @@
 {{define "sessao"}}<div id="sessao" class="sessao" data-estado="{{template "estado-sessao" .}}"
 {{- if .Atualizar}} hx-get="/sessao" hx-trigger="every {{.Intervalo}}" hx-vals='{"versao": "{{.Versao}}", "estado": "{{template "estado-sessao" .}}"}' hx-swap="outerHTML"{{end}}>
 {{- if .Pareado}}
-<section class="cartao" aria-labelledby="estado-numero">
+<section class="cartao painel-estado{{if not .Conectado}} painel-espera{{end}}" aria-labelledby="estado-numero">
 {{- if .Conectado}}
 {{template "estado" (dict "Tipo" "ok" "Texto" "Conectado" "Grande" true "Id" "estado-numero")}}
 {{- else}}
@@ -73,7 +73,7 @@
 <ol class="passos">
 <li class="passo"><span class="passo-texto"><span class="passo-titulo">Pareie o número</span><span class="texto-apoio">Você recebe um código e digita no celular, em Aparelhos conectados.</span></span></li>
 <li class="passo"><span class="passo-texto"><span class="passo-titulo">Conecte um agente</span><span class="texto-apoio">Em <a href="/agentes">Agentes</a> está o endereço para adicionar no Claude ou no ChatGPT.</span></span></li>
-<li class="passo"><span class="passo-texto"><span class="passo-titulo">Escolha o que ele pode confirmar</span><span class="texto-apoio">Em <a href="/ajustes">Ajustes</a> você marca as conversas de confirmação automática.</span></span></li>
+<li class="passo"><span class="passo-texto"><span class="passo-titulo">Escolha o que ele alcança</span><span class="texto-apoio">Em <a href="/conversas">Conversas</a> você bloqueia as que nenhum agente deve ler e liga a confirmação automática.</span></span></li>
 </ol>
 </section>
 {{- end}}
@@ -82,7 +82,7 @@
 </div>{{end}}
 
 {{define "sessao-ajustes"}}<section class="cartao" id="sessao-ajustes" data-estado="{{template "estado-sessao" .}}" aria-labelledby="sessao-titulo">
-{{template "titulo-cartao" (dict "Titulo" "Sessão" "Id" "sessao-titulo")}}
+{{template "titulo-cartao" (dict "Titulo" "Número" "Id" "sessao-titulo")}}
 {{- if .Pareado}}
 {{if .Conectado}}{{template "estado" (dict "Tipo" "ok" "Texto" "Conectado")}}{{else}}{{template "estado" (dict "Tipo" "aviso" "Texto" "Pareado, conectando…")}}{{end}}
 <p class="texto-apoio">Desparear desliga este aparelho do seu WhatsApp. O histórico continua aqui.</p>

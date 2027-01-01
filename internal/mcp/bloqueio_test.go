@@ -23,7 +23,7 @@ func (a *ambiente) bloquear(t *testing.T, email, chat string, ligado bool) {
 	if ligado {
 		form.Set("ligado", "1")
 	}
-	req, _ := http.NewRequest("POST", a.srv.URL+"/ajustes/bloqueio", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest("POST", a.srv.URL+"/conversas/bloqueio", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Remote-Email", email)
 	req.Header.Set("HX-Request", "true")

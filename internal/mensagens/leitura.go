@@ -60,7 +60,7 @@ type FiltroAtividade struct {
 	Desde, Ate time.Time
 	// Tipo: "grupo", "individual" ou "" (os dois).
 	Tipo string
-	// Busca filtra por trecho do nome ou do JID do chat, sem diferenciar caixa.
+	// Busca filtra por trecho do nome ou do JID do chat, sem diferenciar caixa e acento.
 	Busca             string
 	OcultarArquivadas bool
 	// MaxPorChat é quantas das mensagens mais recentes de cada conversa vêm
@@ -95,8 +95,8 @@ func (b *Banco) Atividade(ctx context.Context, f FiltroAtividade) ([]AtividadeCh
 		where = append(where, "c.archived = 0")
 	}
 	if s := strings.TrimSpace(f.Busca); s != "" {
-		where = append(where, "(LOWER(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
-		p := "%" + escaparLike(strings.ToLower(s)) + "%"
+		where = append(where, "(sem_acento(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
+		p := "%" + escaparLike(semAcento(s)) + "%"
 		args = append(args, p, p)
 	}
 	rows, err := b.q.QueryContext(ctx, `SELECT c.jid, COUNT(*), COUNT(DISTINCT CASE WHEN m.is_from_me = 0 THEN m.sender END)

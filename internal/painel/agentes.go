@@ -29,6 +29,38 @@ type itemAcao struct {
 	Sucesso bool
 }
 
+// nomesDasAcoes diz em português o que cada tool faz.
+var nomesDasAcoes = map[string]string{
+	"list_chats":                 "Lista de conversas",
+	"list_messages":              "Leitura de mensagens",
+	"search_contacts":            "Busca de contato",
+	"get_chat":                   "Dados da conversa",
+	"get_direct_chat_by_contact": "Busca de conversa pelo número",
+	"get_contact_chats":          "Conversas de um contato",
+	"get_last_interaction":       "Última mensagem com um contato",
+	"get_message_context":        "Leitura em volta de uma mensagem",
+	"get_chats_activity":         "Resumo da atividade",
+	"find_mentions":              "Busca por palavra",
+	"get_new_messages":           "Leitura das novas",
+	"read_and_confirm":           "Leitura com ✅ automático",
+	"get_media":                  "Abertura de mídia",
+	"create_upload_url":          "Link para subir arquivo",
+	"send_message":               "Envio de mensagem",
+	"send_file":                  "Envio de arquivo",
+	"react_to_message":           "Reação",
+	"edit_message":               "Edição de mensagem",
+	"delete_message":             "Mensagem apagada para todos",
+	"update_group":               "Mudança nos dados do grupo",
+}
+
+// nomeDaAcao é o nome da tool em português, ou o dela se não há um.
+func nomeDaAcao(tool string) string {
+	if n := nomesDasAcoes[tool]; n != "" {
+		return n
+	}
+	return tool
+}
+
 func (p *Painel) vistaAcoes(ctx context.Context, contaID string, soEscritas bool) vistaAcoes {
 	v := vistaAcoes{SoEscritas: soEscritas}
 	if p.Bancos == nil {

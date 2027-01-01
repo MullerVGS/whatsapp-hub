@@ -24,9 +24,10 @@ var arquivos embed.FS
 
 // Seções da barra de baixo. Uma tela fora da barra usa Secao vazia.
 const (
-	SecaoInicio  = "inicio"
-	SecaoAgentes = "agentes"
-	SecaoAjustes = "ajustes"
+	SecaoInicio    = "inicio"
+	SecaoConversas = "conversas"
+	SecaoAgentes   = "agentes"
+	SecaoAjustes   = "ajustes"
 )
 
 // Pagina é o que o layout base recebe. Cada tela lê os próprios dados em Dados.
@@ -41,6 +42,7 @@ var funcoes = template.FuncMap{
 	"dict":      dict,
 	"estatico":  estaticos.URL,
 	"inicial":   inicial,
+	"acao":      nomeDaAcao,
 	"data":      func(t time.Time) string { return t.Local().Format("02/01/2006") },
 	"quebravel": quebravel,
 }
@@ -121,8 +123,15 @@ func quebravel(s string) template.HTML {
 	return template.HTML(e)
 }
 
-func inicial(email string) string {
-	r, _ := utf8.DecodeRuneInString(email)
+// inicial é a primeira letra ou número do nome: "🎉 Festa" dá "F".
+func inicial(nome string) string {
+	r, _ := utf8.DecodeRuneInString(nome)
+	for _, x := range nome {
+		if unicode.IsLetter(x) || unicode.IsDigit(x) {
+			r = x
+			break
+		}
+	}
 	if r == utf8.RuneError {
 		return "?"
 	}

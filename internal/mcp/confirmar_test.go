@@ -25,7 +25,7 @@ func (a *ambiente) marcar(t *testing.T, email string, chat types.JID, ligado boo
 	if ligado {
 		form.Set("ligado", "1")
 	}
-	req, _ := http.NewRequest("POST", a.srv.URL+"/ajustes/confirmacao", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest("POST", a.srv.URL+"/conversas/confirmacao", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Remote-Email", email)
 	req.Header.Set("HX-Request", "true")

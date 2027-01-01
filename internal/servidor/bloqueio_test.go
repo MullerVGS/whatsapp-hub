@@ -9,15 +9,6 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
-func blocoBloqueio(t *testing.T, corpo string) string {
-	t.Helper()
-	i, fim := strings.Index(corpo, `id="bloco-bloqueio"`), strings.Index(corpo, `id="bloco-confirmacao"`)
-	if i < 0 || fim < i {
-		t.Fatalf("sem o bloco de conversas bloqueadas:\n%s", corpo)
-	}
-	return corpo[i:fim]
-}
-
 func TestBloquearConversaPeloPainel(t *testing.T) {
 	h := subirHub(t, t.TempDir())
 	f := h.pareada(t, "dono@x.com")
@@ -26,39 +17,37 @@ func TestBloquearConversaPeloPainel(t *testing.T) {
 	f.Emitir(evTexto("A1", jBruno, jBruno, false, "Bruno", "oi", tBase))
 	f.Emitir(evTexto("A2", jFamilia, jMaria, false, "Maria", "bom dia", tBase.Add(time.Hour)))
 
-	p := blocoBloqueio(t, h.pagina(t, "/ajustes", "dono@x.com"))
-	deve(t, p, "Conversas bloqueadas", "Bruno Arruda", `hx-post="/ajustes/bloqueio"`, `hx-target="#bloqueio-outros"`)
-	naoDeve(t, p, " checked", `aria-label="Conversas bloqueadas"`)
+	p := h.pagina(t, "/conversas", "dono@x.com")
+	deve(t, p, "Bruno Arruda", `hx-post="/conversas/bloqueio"`, `id="total-bloqueio">0<`)
+	naoDeve(t, p, " checked", `id="marcadas"`)
 
-	st, linha := h.req(t, "POST", "/ajustes/bloqueio", "dono@x.com", marcarForm(jBruno, true), htmx)
-	if st != http.StatusOK || !strings.Contains(linha, " checked") || !strings.Contains(linha, `action="/ajustes/bloqueio"`) {
+	st, linha := h.req(t, "POST", "/conversas/bloqueio", "dono@x.com", marcarForm(jBruno, true), htmx)
+	if st != http.StatusOK || !strings.Contains(linha, " checked") || !strings.Contains(linha, `id="total-bloqueio" hx-swap-oob="true">1</span>`) {
 		t.Fatalf("bloquear: %d %s", st, linha)
 	}
-	pagina := h.pagina(t, "/ajustes", "dono@x.com")
-	p = blocoBloqueio(t, pagina)
-	deve(t, p, `aria-label="Conversas bloqueadas"`)
+	p = h.pagina(t, "/conversas", "dono@x.com")
+	deve(t, p, `id="marcadas"`, `id="total-bloqueio">1<`)
 	if !strings.Contains(toggleDe(t, p, jBruno), " checked") || strings.Contains(toggleDe(t, p, jFamilia), " checked") {
 		t.Fatalf("marcas erradas:\n%s", p)
 	}
-	// Um bloco não mexe no outro, nem na busca sem JS.
-	naoDeve(t, bloco(t, pagina), " checked")
-	pagina = h.pagina(t, "/ajustes?bloquear=fam", "dono@x.com")
-	deve(t, blocoBloqueio(t, pagina), "Família", `aria-label="Resultado da busca"`)
-	naoDeve(t, bloco(t, pagina), `aria-label="Resultado da busca"`)
-	deve(t, h.pagina(t, "/ajustes/bloqueio?bloquear=ninguem", "dono@x.com"), "Nada encontrado para “ninguem”")
+	// Uma aba não mexe na outra, mas a outra avisa que a conversa está bloqueada.
+	p = h.pagina(t, abaConf, "dono@x.com")
+	naoDeve(t, p, " checked")
+	deve(t, toggleDe(t, p, jBruno), "Bloqueada")
+	naoDeve(t, toggleDe(t, p, jFamilia), "Bloqueada")
 
-	if st, _ := h.req(t, "POST", "/ajustes/bloqueio", "dono@x.com", marcarForm(jBruno, false), nil); st != http.StatusOK {
+	if st, _ := h.req(t, "POST", "/conversas/bloqueio", "dono@x.com", marcarForm(jBruno, false), nil); st != http.StatusOK {
 		t.Fatalf("desbloquear = %d", st)
 	}
-	naoDeve(t, blocoBloqueio(t, h.pagina(t, "/ajustes", "dono@x.com")), " checked")
+	naoDeve(t, h.pagina(t, "/conversas", "dono@x.com"), " checked")
 
-	if st, _ := h.req(t, "POST", "/ajustes/bloqueio", "outra@x.com", marcarForm(jBruno, true), htmx); st != http.StatusNotFound {
+	if st, _ := h.req(t, "POST", "/conversas/bloqueio", "outra@x.com", marcarForm(jBruno, true), htmx); st != http.StatusNotFound {
 		t.Fatalf("bloquear conversa alheia = %d", st)
 	}
-	if st, _ := h.req(t, "POST", "/ajustes/bloqueio", "dono@x.com", marcarForm(jBruno, true), map[string]string{"Origin": "https://outro.exemplo.com"}); st != http.StatusForbidden {
+	if st, _ := h.req(t, "POST", "/conversas/bloqueio", "dono@x.com", marcarForm(jBruno, true), map[string]string{"Origin": "https://outro.exemplo.com"}); st != http.StatusForbidden {
 		t.Fatalf("outra origem = %d", st)
 	}
-	if st, _ := h.req(t, "POST", "/ajustes/bloqueio", "", marcarForm(jBruno, true), nil); st != http.StatusUnauthorized {
+	if st, _ := h.req(t, "POST", "/conversas/bloqueio", "", marcarForm(jBruno, true), nil); st != http.StatusUnauthorized {
 		t.Fatalf("sem login = %d", st)
 	}
 }
@@ -69,7 +58,7 @@ func TestStreamPulaConversaBloqueada(t *testing.T) {
 	f := comConversas(t, h, "a@x.com")
 	tok := criarToken(t, h, "a@x.com", "PC", jTarefas, jOutro)
 	c := conectar(t, h, tok, "", nil)
-	h.req(t, "POST", "/ajustes/bloqueio", "a@x.com", marcarForm(jOutro, true), htmx)
+	h.req(t, "POST", "/conversas/bloqueio", "a@x.com", marcarForm(jOutro, true), htmx)
 	f.Emitir(evTexto("O1", jOutro, jBruno, false, "Bruno", "bloqueada", time.Now()))
 	f.Emitir(evTexto("A1", jTarefas, jBruno, false, "Bruno", "um", time.Now()))
 	if _, m := c.proximoEvento(t); m["message_id"] != "A1" {
@@ -82,7 +71,7 @@ func TestStreamPulaConversaBloqueada(t *testing.T) {
 		}
 	}
 	c2.nadaMais(t, 100*time.Millisecond)
-	h.req(t, "POST", "/ajustes/bloqueio", "a@x.com", marcarForm(jOutro, false), htmx)
+	h.req(t, "POST", "/conversas/bloqueio", "a@x.com", marcarForm(jOutro, false), htmx)
 	f.Emitir(evTexto("O2", jOutro, jBruno, false, "Bruno", "de volta", time.Now()))
 	if _, m := c2.proximoEvento(t); m["message_id"] != "O2" {
 		t.Fatalf("desbloqueada: %v", m)

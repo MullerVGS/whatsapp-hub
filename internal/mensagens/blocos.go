@@ -45,18 +45,7 @@ func ehDeToken(r rune) bool {
 }
 
 func palavras(s string) []string {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			s = strings.Map(func(r rune) rune {
-				if unicode.Is(unicode.Mn, r) {
-					return -1
-				}
-				return r
-			}, norm.NFD.String(s))
-			break
-		}
-	}
-	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !ehDeToken(r) })
+	return strings.FieldsFunc(semAcento(s), func(r rune) bool { return !ehDeToken(r) })
 }
 
 // palavrasDaBusca separa o termo como consultaFTS e fraseFTS (só letras e
@@ -632,4 +621,20 @@ func (b *Banco) gravarBloco(ctx context.Context, es []entrada) error {
 	}
 	_, err = b.q.ExecContext(ctx, `UPDATE busca SET bloco = ? WHERE pk IN (SELECT value FROM json_each(?))`, id, string(lista))
 	return err
+}
+
+// semAcento põe o texto em minúsculas e sem acentos.
+func semAcento(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			s = strings.Map(func(r rune) rune {
+				if unicode.Is(unicode.Mn, r) {
+					return -1
+				}
+				return r
+			}, norm.NFD.String(s))
+			break
+		}
+	}
+	return strings.ToLower(s)
 }

@@ -532,7 +532,7 @@ func TestApagarContaRemoveTudoEFazLogout(t *testing.T) {
 	if _, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_chats"}); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := c.req(t, "POST", "/ajustes/confirmacao", "a@x.com", marcarForm(jTarefas, true), htmx); st != http.StatusOK {
+	if st, _ := c.req(t, "POST", "/conversas/confirmacao", "a@x.com", marcarForm(jTarefas, true), htmx); st != http.StatusOK {
 		t.Fatalf("marcar confirmação = %d", st)
 	}
 	valor := criarToken(t, c.hub, "a@x.com", "pc", jTarefas)

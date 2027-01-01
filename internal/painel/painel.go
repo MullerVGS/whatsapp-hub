@@ -64,13 +64,14 @@ type Painel struct {
 func (p *Painel) Registrar(mux *http.ServeMux) {
 	mux.Handle("GET /estaticos/", estaticos.Handler())
 	mux.HandleFunc("GET /{$}", p.Inicio)
+	mux.HandleFunc("GET /conversas", p.Conversas)
+	mux.HandleFunc("GET /conversas/lista", p.ListaConversas)
+	for _, a := range []aba{abaBloqueio, abaConfirmacao} {
+		mux.HandleFunc("POST /conversas/"+a.Id, p.marcar(a))
+	}
 	mux.HandleFunc("GET /agentes", p.Agentes)
 	mux.HandleFunc("GET /agentes/acoes", p.AcoesAgentes)
 	mux.HandleFunc("GET /ajustes", p.Ajustes)
-	mux.HandleFunc("GET /ajustes/confirmacao", p.OutrosConfirmacao)
-	mux.HandleFunc("POST /ajustes/confirmacao", p.MarcarConfirmacao)
-	mux.HandleFunc("GET /ajustes/bloqueio", p.OutrosBloqueio)
-	mux.HandleFunc("POST /ajustes/bloqueio", p.MarcarBloqueio)
 	mux.HandleFunc("POST /ajustes/transcricao", p.MarcarTranscricao)
 	mux.HandleFunc("GET /sessao", p.Sessao)
 	mux.HandleFunc("POST /parear", p.Parear)
@@ -175,13 +176,13 @@ type dadosInicio struct {
 	Sessao    vistaSessao
 	URLMCP    string
 	Atividade vistaAtividade
+	// SemAgentes: ninguém conectado ainda; o Início mostra como conectar.
+	SemAgentes bool
 }
 
 type dadosAjustes struct {
 	Sessao      vistaSessao
 	Transcricao *vistaTranscricao
-	Confirmacao vistaChats
-	Bloqueio    vistaChats
 	Tokens      vistaTokens
 	Apagar      vistaApagar
 }
@@ -206,6 +207,8 @@ func (p *Painel) paginaInicio(w http.ResponseWriter, r *http.Request, c contas.C
 	d := dadosInicio{Sessao: v, URLMCP: p.urlMCP(r)}
 	if v.Pareado {
 		d.Atividade = p.atividade(r.Context(), c.ID)
+		a := p.vistaComAcesso(r.Context(), c.ID)
+		d.SemAgentes = len(a.Conectores) == 0 && len(a.Tokens) == 0
 	}
 	p.renderizar(w, "inicio", Pagina{Titulo: "Início", Secao: SecaoInicio, Conta: c, Dados: d})
 }
@@ -221,7 +224,7 @@ func (p *Painel) Agentes(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// Ajustes reúne conta, conversas bloqueadas, confirmação automática, tokens de stream e sessão (desparear).
+// Ajustes reúne conta, número (desparear), transcrição, tokens de stream e apagar conta.
 func (p *Painel) Ajustes(w http.ResponseWriter, r *http.Request) {
 	c, ok := p.conta(w, r)
 	if !ok {

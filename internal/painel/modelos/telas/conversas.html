@@ -1,0 +1,73 @@
+{{define "conteudo"}}
+{{template "cabecalho-secao" (dict "Titulo" "Conversas")}}
+{{with .Dados}}
+<nav class="abas" aria-label="O que mudar">
+<a class="aba" href="/conversas"{{if eq .Aba "bloqueio"}} aria-current="true"{{end}}>Bloqueadas <span class="aba-total" id="total-bloqueio">{{.Bloqueadas}}</span></a>
+<a class="aba" href="/conversas?ver=confirmacao"{{if eq .Aba "confirmacao"}} aria-current="true"{{end}}>Confirmação <span class="aba-total" id="total-confirmacao">{{.Confirmadas}}</span></a>
+</nav>
+{{if eq .Aba "bloqueio"}}
+<p class="texto-apoio">Nenhum agente lê nem escreve nestas conversas, e as mensagens continuam chegando. Nos grupos em que a pessoa está, ela só some se você bloquear o grupo.</p>
+{{else}}
+<p class="texto-apoio">Nestas conversas, o agente lê as mensagens novas e reage com ✅ sem pedir.</p>
+{{end}}
+{{if .SemConversas}}
+<section class="cartao">{{template "vazio" (dict
+  "Icone" "mensagens"
+  "Titulo" "Ainda não há conversas"
+  "Texto" "Elas aparecem aqui depois que você parear um número e o histórico chegar.")}}</section>
+{{else}}
+<form class="busca" role="search" method="get" action="/conversas">
+<input type="hidden" name="ver" value="{{.Aba}}">
+<label class="oculto-visual" for="busca-conversa">Buscar conversa por nome ou número</label>
+<span class="busca-icone">{{template "icone" "busca"}}</span>
+<input id="busca-conversa" class="campo-entrada busca-entrada" type="search" name="q" value="{{.Busca}}" autocomplete="off" enterkeyhint="search"
+  placeholder="Buscar por nome ou número"
+  hx-get="/conversas/lista?ver={{.Aba}}" hx-trigger="input changed delay:250ms, search" hx-target="#lista" hx-swap="outerHTML">
+<button class="oculto-visual" type="submit">Buscar</button>
+</form>
+{{template "lista" .}}
+{{end}}
+{{end}}
+{{end}}
+
+{{/* lista: as conversas da aba, trocada pela busca do htmx (GET /conversas/lista). Recebe painel.vistaConversas. */}}
+{{define "lista"}}<div id="lista" class="lista-chats" data-aba="{{.Aba}}" aria-live="polite">
+{{if .Busca}}
+<section class="cartao cartao-lista" aria-label="Resultado da busca">
+{{range .Achadas}}{{template "chat-item" .}}
+{{else}}{{template "vazio" (dict "Icone" "busca" "Titulo" (printf "Nada encontrado para “%s”" .Busca) "Texto" "A busca procura no nome da conversa e no número.")}}
+{{end}}</section>
+{{else}}
+{{with .Marcadas}}<section aria-labelledby="marcadas">
+<h2 class="titulo-grupo" id="marcadas">{{if eq $.Aba "bloqueio"}}Bloqueadas{{else}}Com confirmação automática{{end}}</h2>
+<div class="cartao cartao-lista">
+{{range .}}{{template "chat-item" .}}
+{{end}}</div>
+</section>{{end}}
+{{with .Recentes}}<section aria-labelledby="recentes">
+<h2 class="titulo-grupo" id="recentes">Recentes</h2>
+<div class="cartao cartao-lista">
+{{range .}}{{template "chat-item" .}}
+{{end}}</div>
+</section>{{end}}
+{{end}}
+</div>{{end}}
+
+{{/* chat-item: uma conversa com a chave da aba. Recebe painel.itemChat. */}}
+{{define "chat-item"}}<form class="chat{{if and .Ligado (eq .Aba "bloqueio")}} chat-bloqueado{{end}}" method="post" action="/conversas/{{.Aba}}" hx-post="/conversas/{{.Aba}}" hx-trigger="change" hx-swap="outerHTML">
+<input type="hidden" name="chat" value="{{.JID}}">
+<label class="toggle" for="{{.Id}}">
+<span class="avatar" aria-hidden="true">{{if and .Ligado (eq .Aba "bloqueio")}}{{template "icone" "cadeado"}}{{else if .Grupo}}{{template "icone" "grupo"}}{{else}}{{inicial .Nome}}{{end}}</span>
+<span class="toggle-texto">
+<span class="toggle-rotulo">{{.Nome}}</span>
+{{if .Erro}}<span class="campo-erro" role="alert">{{.Erro}}</span>{{else if .Apoio}}<span class="toggle-apoio">{{.Apoio}}</span>{{end}}
+</span>
+<input class="toggle-entrada{{if eq .Aba "bloqueio"}} toggle-bloqueio{{end}}" type="checkbox" role="switch" id="{{.Id}}" name="ligado" value="1"{{if .Ligado}} checked{{end}}>
+<span class="toggle-trilho" aria-hidden="true"></span>
+</label>
+<noscript><button class="botao botao-secundario" type="submit">Salvar</button></noscript>
+</form>{{end}}
+
+{{/* chat-trocado: a linha depois do POST e, fora dela, o total da aba. Recebe painel.respostaChat. */}}
+{{define "chat-trocado"}}{{template "chat-item" .}}
+<span class="aba-total" id="total-{{.Aba}}" hx-swap-oob="true">{{.Total}}</span>{{end}}

@@ -1,6 +1,7 @@
 {{define "conteudo"}}
 {{template "cabecalho-secao" (dict "Titulo" "Ajustes")}}
 
+<div class="colunas">
 <section class="cartao" aria-labelledby="sua-conta">
 {{template "titulo-cartao" (dict "Titulo" "Sua conta" "Id" "sua-conta")}}
 <dl class="dados">
@@ -9,36 +10,17 @@
 </dl>
 </section>
 
-{{with .Dados.Transcricao}}<section class="cartao cartao-lista" aria-labelledby="transcricao">
-<div class="cartao-topo">
-{{template "titulo-cartao" (dict "Titulo" "Transcrição de áudio" "Id" "transcricao")}}
-<p class="texto-apoio">Os áudios gravados que chegam viram texto na conversa, na busca e para os seus agentes. A transcrição é automática e pode errar.</p>
+{{template "sessao-ajustes" .Dados.Sessao}}
 </div>
+
+{{with .Dados.Transcricao}}<section class="cartao cartao-lista" aria-label="Transcrição de áudio" id="transcricao">
 {{template "transcricao-chave" .}}
-</section>{{end}}
-
-{{with .Dados.Bloqueio}}<section class="cartao cartao-lista" aria-labelledby="bloqueio" id="bloco-bloqueio">
-<div class="cartao-topo">
-{{template "titulo-cartao" (dict "Titulo" "Conversas bloqueadas" "Id" "bloqueio")}}
-<p class="texto-apoio">Nenhum agente lê nem envia mensagens nestas conversas. Elas continuam chegando e ficam guardadas. O que um contato bloqueado escreve num grupo ainda pode ser lido: para esconder, bloqueie o grupo.</p>
-</div>
-{{template "chats-lista" .}}
-</section>{{end}}
-
-{{with .Dados.Confirmacao}}<section class="cartao cartao-lista" aria-labelledby="confirmacao" id="bloco-confirmacao">
-<div class="cartao-topo">
-{{template "titulo-cartao" (dict "Titulo" "Confirmação automática" "Id" "confirmacao")}}
-<p class="texto-apoio">Nestas conversas o agente lê as novas e marca com ✓ sem pedir.</p>
-</div>
-{{template "chats-lista" .}}
 </section>{{end}}
 
 <div id="tokens-stream">{{template "tokens" .Dados.Tokens}}</div>
 
-{{template "sessao-ajustes" .Dados.Sessao}}
-
-{{with .Dados.Apagar}}<section class="cartao cartao-perigo" aria-labelledby="apagar-conta" id="apagar">
-{{template "titulo-cartao" (dict "Titulo" "Apagar conta" "Id" "apagar-conta")}}
+{{with .Dados.Apagar}}<details class="cartao sanfona cartao-perigo" id="apagar"{{if .Erro}} open{{end}}>
+<summary><span class="sanfona-titulo">Apagar conta</span></summary>
 <p class="texto-corpo">Apaga sessão, mensagens, agentes e tokens. Não tem volta. Para confirmar, digite:</p>
 {{template "copiar" (dict "Valor" .Frase "Rotulo" "frase de confirmação" "Tipo" "secundario")}}
 <form class="campo" method="post" action="/ajustes/apagar">
@@ -48,16 +30,14 @@
 {{with .Erro}}<p class="campo-erro" id="frase-erro" role="alert">{{.}}</p>{{end}}
 <button class="botao botao-apagar botao-largo" type="submit" data-confirma="#frase">Apagar minha conta</button>
 </form>
-</section>{{end}}
+</details>{{end}}
 {{end}}
 
 {{/* tokens: bloco "Tokens de stream", trocado pelo htmx ao criar e revogar (POST /ajustes/tokens e
    /ajustes/tokens/revogar). Recebe painel.vistaTokens; Novo traz o valor, que só aparece nessa resposta. */}}
-{{define "tokens"}}<section class="cartao cartao-lista" aria-labelledby="tokens">
-<div class="cartao-topo">
-{{template "titulo-cartao" (dict "Titulo" "Tokens de stream" "Id" "tokens")}}
+{{define "tokens"}}<details class="cartao sanfona sanfona-lista" id="tokens"{{if or .Novo .Erro}} open{{end}}>
+<summary><span class="sanfona-titulo">Tokens de stream</span>{{with .Itens}}<span class="aba-total">{{len .}}</span>{{end}}</summary>
 <p class="texto-apoio">Para o canal do Claude Code ou um script seu receber os eventos das conversas escolhidas.</p>
-</div>
 {{range .Itens}}<div class="linha token" data-token="{{.ID}}">
 <span class="linha-corpo">
 <span class="linha-titulo">{{.Nome}}</span>
@@ -101,47 +81,10 @@
   "Titulo" "Nenhuma conversa ainda"
   "Texto" "O token escolhe conversas do seu WhatsApp. Pareie o número e espere as conversas chegarem.")}}{{end}}
 </details>{{end}}
-</section>{{end}}
+</details>{{end}}
 
 {{/* transcricao-chave: a chave da transcrição automática; o htmx troca pela resposta do POST /ajustes/transcricao. Recebe painel.vistaTranscricao. */}}
-{{define "transcricao-chave"}}<form class="confirmacao-item" method="post" action="/ajustes/transcricao" hx-post="/ajustes/transcricao" hx-trigger="change" hx-swap="outerHTML">
-{{template "toggle" (dict "Id" "transcricao-automatica" "Nome" "ligado" "Valor" "1" "Rotulo" "Transcrever ao chegar" "Apoio" .Erro "Ligado" .Ligada)}}
-<noscript><button class="botao botao-secundario confirmacao-salvar" type="submit">Salvar</button></noscript>
-</form>{{end}}
-
-{{/* chats-lista: conversas com uma chave em cada linha e a busca. Recebe painel.vistaChats. */}}
-{{define "chats-lista"}}{{if .SemConversas}}
-{{template "vazio" (dict
-  "Compacto" true
-  "Icone" "check"
-  "Titulo" "Ainda não há conversas"
-  "Texto" "As conversas aparecem aqui depois que você parear um número e o histórico chegar.")}}
-{{else}}
-{{with .Marcados}}<div class="lista-confirmacao" role="group" aria-label="{{if eq $.Bloco "bloqueio"}}Conversas bloqueadas{{else}}Conversas marcadas{{end}}">
-{{range .}}{{template "chat-item" .}}
-{{end}}</div>{{end}}
-<form class="cartao-busca" role="search" method="get" action="/ajustes#{{.Bloco}}">
-<div class="busca">
-<label class="oculto-visual" for="busca-{{.Bloco}}">Buscar conversa pelo nome</label>
-<span class="busca-icone">{{template "icone" "busca"}}</span>
-<input id="busca-{{.Bloco}}" class="campo-entrada busca-entrada" type="search" name="{{.Parametro}}" value="{{.Busca}}" autocomplete="off" enterkeyhint="search"
-  placeholder="Buscar conversa pelo nome"
-  hx-get="/ajustes/{{.Bloco}}" hx-trigger="input changed delay:300ms, search" hx-target="#{{.Bloco}}-outros" hx-swap="outerHTML">
-</div>
-<button class="oculto-visual" type="submit">Buscar</button>
-</form>
-{{template "chats-outros" .}}
-{{end}}{{end}}
-
-{{/* chats-outros: conversas não marcadas (recentes ou da busca), trocadas pela busca do htmx (GET /ajustes/<bloco>). Recebe painel.vistaChats. */}}
-{{define "chats-outros"}}<div id="{{.Bloco}}-outros" class="lista-confirmacao" role="group" aria-label="{{if .Busca}}Resultado da busca{{else}}Conversas recentes{{end}}" aria-live="polite">
-{{range .Outros}}{{template "chat-item" .}}
-{{else}}{{if .Busca}}{{template "vazio" (dict "Compacto" true "Icone" "busca" "Titulo" (printf "Nada encontrado para “%s”" .Busca) "Texto" "A busca procura no nome da conversa e no número, sem diferenciar maiúsculas.")}}{{end}}
-{{end}}</div>{{end}}
-
-{{/* chat-item: um chat com o toggle; o htmx troca a linha pela resposta do POST /ajustes/<bloco>. Recebe painel.itemChat. */}}
-{{define "chat-item"}}<form class="confirmacao-item" method="post" action="/ajustes/{{.Bloco}}" hx-post="/ajustes/{{.Bloco}}" hx-trigger="change" hx-swap="outerHTML">
-<input type="hidden" name="chat" value="{{.JID}}">
-{{template "toggle" (dict "Id" .Id "Nome" "ligado" "Valor" "1" "Rotulo" .Nome "Apoio" .Erro "Ligado" .Ligado)}}
-<noscript><button class="botao botao-secundario confirmacao-salvar" type="submit">Salvar</button></noscript>
+{{define "transcricao-chave"}}<form method="post" action="/ajustes/transcricao" hx-post="/ajustes/transcricao" hx-trigger="change" hx-swap="outerHTML">
+{{template "toggle" (dict "Id" "transcricao-automatica" "Nome" "ligado" "Valor" "1" "Rotulo" "Transcrever áudios" "Apoio" (or .Erro "Os áudios gravados que chegam viram texto na busca e para os seus agentes. É automático e pode errar.") "Ligado" .Ligada)}}
+<noscript><button class="botao botao-secundario" type="submit">Salvar</button></noscript>
 </form>{{end}}

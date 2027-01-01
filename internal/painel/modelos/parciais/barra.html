@@ -1,8 +1,11 @@
-{{/* barra: navegação de baixo. Argumento: a seção atual ("inicio", "agentes", "ajustes"). */}}
+{{/* barra: navegação. Embaixo no celular; lateral, com a marca e a conta, em tela larga. Argumento: a Pagina. */}}
 {{define "barra"}}<nav class="barra" aria-label="Seções">
+<p class="marca"><span class="marca-icone">{{template "icone" "mensagens"}}</span>WhatsApp Hub</p>
 <ul class="barra-itens">
-<li><a class="barra-item" href="/"{{if eq . "inicio"}} aria-current="page"{{end}}>{{template "icone" "inicio"}}Início</a></li>
-<li><a class="barra-item" href="/agentes"{{if eq . "agentes"}} aria-current="page"{{end}}>{{template "icone" "agentes"}}Agentes</a></li>
-<li><a class="barra-item" href="/ajustes"{{if eq . "ajustes"}} aria-current="page"{{end}}>{{template "icone" "ajustes"}}Ajustes</a></li>
+<li><a class="barra-item" href="/"{{if eq .Secao "inicio"}} aria-current="page"{{end}}>{{template "icone" "inicio"}}Início</a></li>
+<li><a class="barra-item" href="/conversas"{{if eq .Secao "conversas"}} aria-current="page"{{end}}>{{template "icone" "mensagens"}}Conversas</a></li>
+<li><a class="barra-item" href="/agentes"{{if eq .Secao "agentes"}} aria-current="page"{{end}}>{{template "icone" "agentes"}}Agentes</a></li>
+<li><a class="barra-item" href="/ajustes"{{if eq .Secao "ajustes"}} aria-current="page"{{end}}>{{template "icone" "ajustes"}}Ajustes</a></li>
 </ul>
+<p class="barra-conta"><span class="avatar" aria-hidden="true">{{inicial .Conta.Email}}</span><span class="barra-conta-email">{{.Conta.Email}}</span></p>
 </nav>{{end}}

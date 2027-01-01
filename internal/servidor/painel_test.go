@@ -17,6 +17,7 @@ import (
 var secoes = []struct{ caminho, nome string }{
 	{"/", "Início"},
 	{"/agentes", "Agentes"},
+	{"/conversas", "Conversas"},
 	{"/ajustes", "Ajustes"},
 }
 

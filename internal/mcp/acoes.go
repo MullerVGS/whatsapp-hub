@@ -94,7 +94,7 @@ var (
 	errEditarAlheia   = errors.New("só dá para editar mensagem enviada por esta conta")
 	errApagarAlheia   = errors.New("só dá para apagar para todos mensagem enviada por esta conta")
 	errRemetenteVazio = errors.New("não sei quem mandou esta mensagem no grupo; não dá para reagir")
-	errBloqueada      = errors.New("o dono da conta bloqueou esta conversa para agentes: as mensagens chegam, mas nenhum agente lê nem envia nela; só o dono desbloqueia, em Ajustes, no painel")
+	errBloqueada      = errors.New("o dono da conta bloqueou esta conversa para agentes: as mensagens chegam, mas nenhum agente lê nem envia nela; só o dono desbloqueia, em Conversas, no painel")
 	errDesconectada   = errors.New("a conta não está conectada ao WhatsApp agora; confira o painel e tente de novo")
 )
 

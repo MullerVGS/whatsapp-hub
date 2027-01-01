@@ -88,7 +88,18 @@ func TestDemoPainel(t *testing.T) {
 	_, _ = cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "send_message", Arguments: map[string]any{"recipient": "5527900000077", "message": "oi"}})
 	_, _ = cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "send_message", Arguments: map[string]any{"recipient": jTarefas.String(), "message": "ok"}})
 	criarToken(t, c.hub, "dono@exemplo.com", "PC do Arthur", jTarefas, jFamilia)
-	c.req(t, "POST", "/ajustes/confirmacao", "dono@exemplo.com", marcarForm(jTarefas, true), htmx)
+	c.req(t, "POST", "/conversas/confirmacao", "dono@exemplo.com", marcarForm(jTarefas, true), htmx)
+	// Contatos de sobra, com alguns bloqueados: a lista de Conversas cheia.
+	for i, nome := range []string{"Adriana Prado", "Beatriz Nunes (dentista)", "Caio Siqueira", "Dona Lurdes", "Eduardo da Mecânica do Bairro de Baixo", "Fábio Teles",
+		"Gisele", "Heitor e Marta", "Ícaro 🎸", "Júlia Campos", "Karina Lopes", "Leandro", "Mônica Reis", "Nádia", "Otávio Brum", "Patrícia Vidal", "Renato", "Sônia Matos"} {
+		j := types.NewJID(fmt.Sprintf("55279000001%02d", i), types.DefaultUserServer)
+		f.DefinirContato(j, types.ContactInfo{FullName: nome})
+		f.Emitir(evTexto(fmt.Sprintf("X%d", i), j, j, false, nome, "oi", hoje.AddDate(0, 0, -8).Add(time.Duration(i)*time.Minute)))
+		if i%2 == 0 {
+			c.req(t, "POST", "/conversas/bloqueio", "dono@exemplo.com", marcarForm(j, true), htmx)
+		}
+	}
+	c.req(t, "POST", "/conversas/bloqueio", "dono@exemplo.com", marcarForm(jFamilia, true), htmx)
 
 	c.req(t, "GET", "/", "novo@exemplo.com", nil, nil)
 	c.pareada(t, "apagar@exemplo.com")

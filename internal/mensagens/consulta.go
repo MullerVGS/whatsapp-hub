@@ -32,7 +32,7 @@ type Chat struct {
 
 // FiltroChats escolhe chats em ListarChats.
 type FiltroChats struct {
-	// Busca filtra por trecho do nome ou do JID, sem diferenciar caixa.
+	// Busca filtra por trecho do nome ou do JID, sem diferenciar caixa e acento.
 	Busca             string
 	IncluirStatus     bool
 	OcultarArquivadas bool
@@ -92,8 +92,8 @@ func (b *Banco) ListarChats(ctx context.Context, f FiltroChats) ([]Chat, error) 
 		where = append(where, "c.jid NOT LIKE '%@g.us'")
 	}
 	if s := strings.TrimSpace(f.Busca); s != "" {
-		where = append(where, "(LOWER(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
-		p := "%" + escaparLike(strings.ToLower(s)) + "%"
+		where = append(where, "(sem_acento(COALESCE(c.name, '')) LIKE ? ESCAPE '\\' OR c.jid LIKE ? ESCAPE '\\')")
+		p := "%" + escaparLike(semAcento(s)) + "%"
 		args = append(args, p, p)
 	}
 	ordem := ordemRecentes
