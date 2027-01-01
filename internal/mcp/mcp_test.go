@@ -396,13 +396,16 @@ func TestFluxoOAuthIsolaContas(t *testing.T) {
 	}
 }
 
+// semAno tira o ano que o formato mostra nas datas do povoar quando já é outro ano.
+func semAno(s string) string { return strings.ReplaceAll(s, "/2026 ", " ") }
+
 func TestListMessagesFormato(t *testing.T) {
 	a := subir(t)
 	a.povoar(t)
 	a.parear(t, "a@x.com")
 	cs := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
 
-	got := texto(t, cs, "list_messages", map[string]any{"chat_jid": bruno})
+	got := semAno(texto(t, cs, "list_messages", map[string]any{"chat_jid": bruno}))
 	linhas := strings.Split(got, "\n")
 	quer := []string{
 		"Período: 15/12 18:30 → 15/12 23:57 (horário de Brasília) · 1 conversa · 3 mensagens",
@@ -432,7 +435,7 @@ func TestListMessagesFormato(t *testing.T) {
 	}
 
 	// after sem fuso é horário de Brasília e exclusivo: 18:30 fica de fora.
-	depois := texto(t, cs, "list_messages", map[string]any{"chat_jid": bruno, "after": "2026-12-15T18:30:00"})
+	depois := semAno(texto(t, cs, "list_messages", map[string]any{"chat_jid": bruno, "after": "2026-12-15T18:30:00"}))
 	if strings.Contains(depois, "id=M1") || !strings.Contains(depois, "id=M2") ||
 		!strings.HasPrefix(depois, "Período: 15/12 18:30 → 15/12 23:57 (horário de Brasília) · 1 conversa · 1 mensagem") {
 		t.Errorf("after em Brasília:\n%s", depois)
@@ -446,7 +449,7 @@ func TestListMessagesFormato(t *testing.T) {
 	}
 
 	// Sem chat: status fica de fora; conversas em ordem, cada uma uma vez.
-	todas := texto(t, cs, "list_messages", map[string]any{"limit": 50})
+	todas := semAno(texto(t, cs, "list_messages", map[string]any{"limit": 50}))
 	if strings.Contains(todas, "status secreto") || strings.Count(todas, "## Bruno Arruda") != 1 ||
 		!strings.Contains(todas, "[16/12 09:00 id=G1] Ana: Comprar café") {
 		t.Errorf("todas:\n%s", todas)
@@ -492,7 +495,7 @@ func TestListChats(t *testing.T) {
 	a.parear(t, "a@x.com")
 	cs := a.conectar(t, a.tokenDireto(t, "a@x.com", "cli"), "")
 
-	got := texto(t, cs, "list_chats", nil)
+	got := semAno(texto(t, cs, "list_chats", nil))
 	quer := []string{
 		"Horário de Brasília · 4 conversas",
 		"- Tarefas (grupo) · chat_jid=" + tarefas + " · última 16/12 09:00: Comprar café",
@@ -527,7 +530,7 @@ func TestListChats(t *testing.T) {
 		{map[string]any{"limit": 1, "page": 1}, []string{"Bruno", "página 1"}, []string{"Tarefas"}},
 	}
 	for _, c := range casos {
-		s := texto(t, cs, "list_chats", c.args)
+		s := semAno(texto(t, cs, "list_chats", c.args))
 		for _, x := range c.tem {
 			if !strings.Contains(s, x) {
 				t.Errorf("%v: falta %q:\n%s", c.args, x, s)
